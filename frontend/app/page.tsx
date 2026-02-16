@@ -3,23 +3,38 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Eye, EyeOff, ArrowRight } from "lucide-react";
+import { useRouter } from "next/navigation";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const router = useRouter();
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent) => {
     e.preventDefault();
     setIsLoading(true);
 
-    // Simulate login delay
-    setTimeout(() => {
+    const res = await fetch("http://localhost:8080/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ email, password }),
+    });
+
+    if (!res.ok) {
+      alert("Invalid Credentials");
       setIsLoading(false);
-      // TODO: Add actual authentication logic
-      console.log("Login attempted with:", { email, password });
-    }, 800);
+    }
+
+    const data = await res.json();
+    if ("token" in data && data.token != "") {
+      localStorage.setItem("token", data.token);
+      router.push("/chat");
+    }
+    setIsLoading(false);
   };
 
   return (
