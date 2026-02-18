@@ -18,6 +18,7 @@ export default function LoginPage() {
 
     const res = await fetch("http://localhost:8080/login", {
       method: "POST",
+      credentials: "include",
       headers: {
         "Content-Type": "application/json",
       },
@@ -30,8 +31,7 @@ export default function LoginPage() {
     }
 
     const data = await res.json();
-    if ("token" in data && data.token != "") {
-      localStorage.setItem("token", data.token);
+    if ("message" in data && data.message == "login successful") {
       router.push("/chat");
     }
     setIsLoading(false);

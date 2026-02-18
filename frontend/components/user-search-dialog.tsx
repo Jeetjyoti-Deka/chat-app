@@ -1,7 +1,9 @@
 "use client";
 
+import debounce from "lodash.debounce";
+
 import { X, Search } from "lucide-react";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 
 interface User {
   id: string;
@@ -15,17 +17,6 @@ interface UserSearchDialogProps {
   existingConversationIds: string[];
 }
 
-const AVAILABLE_USERS: User[] = [
-  { id: "4", username: "Diana" },
-  { id: "5", username: "Emma" },
-  { id: "6", username: "Frank" },
-  { id: "7", username: "Grace" },
-  { id: "8", username: "Henry" },
-  { id: "9", username: "Ivy" },
-  { id: "10", username: "Jack" },
-  { id: "11", username: "Kate" },
-];
-
 export function UserSearchDialog({
   isOpen,
   onClose,
@@ -34,13 +25,78 @@ export function UserSearchDialog({
 }: UserSearchDialogProps) {
   const [searchQuery, setSearchQuery] = useState("");
 
-  const filteredUsers = useMemo(() => {
-    return AVAILABLE_USERS.filter(
-      (user) =>
-        user.username.toLowerCase().includes(searchQuery.toLowerCase()) &&
-        !existingConversationIds.includes(user.id),
-    );
-  }, [searchQuery, existingConversationIds]);
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+
+  const [users, setUsers] = useState<User[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const debouncedSetQuery = useMemo(
+    () =>
+      debounce((value: string) => {
+        setDebouncedQuery(value);
+      }, 300),
+    [],
+  );
+
+  useEffect(() => {
+    debouncedSetQuery(searchQuery);
+
+    return () => {
+      debouncedSetQuery.cancel(); // cleanup on unmount
+    };
+  }, [searchQuery, debouncedSetQuery]);
+
+  useEffect(() => {
+    if (!debouncedQuery.trim()) {
+      setUsers([]);
+      return;
+    }
+
+    const controller = new AbortController();
+
+    const fetchUsers = async () => {
+      console.log("running fetch users");
+
+      try {
+        setIsLoading(true);
+        setError(null);
+
+        const res = await fetch(
+          `http://localhost:8080/users/search?q=${encodeURIComponent(
+            debouncedQuery,
+          )}&limit=20&offset=0`,
+          {
+            method: "GET",
+            credentials: "include", // if using cookies
+            signal: controller.signal,
+          },
+        );
+
+        if (!res.ok) {
+          throw new Error("Failed to fetch users");
+        }
+
+        const data = await res.json();
+
+        setUsers(data.users || []);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } catch (err: any) {
+        if (err.name !== "AbortError") {
+          setError("Something went wrong");
+        }
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    if (debouncedQuery.length > 0) {
+      fetchUsers();
+    }
+
+    return () => {
+      controller.abort(); // cancel previous request
+    };
+  }, [debouncedQuery, existingConversationIds]);
 
   if (!isOpen) return null;
 
@@ -93,14 +149,14 @@ export function UserSearchDialog({
 
           {/* Users List */}
           <div className="max-h-96 overflow-y-auto">
-            {filteredUsers.length === 0 ? (
+            {users.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
                 <div className="text-muted-foreground text-sm mb-2">
-                  {searchQuery
+                  {debouncedQuery
                     ? "No users found matching your search"
-                    : "No available users"}
+                    : "Search to find people"}
                 </div>
-                {searchQuery && (
+                {debouncedQuery && (
                   <button
                     onClick={() => setSearchQuery("")}
                     className="text-primary text-sm hover:underline mt-2"
@@ -111,7 +167,7 @@ export function UserSearchDialog({
               </div>
             ) : (
               <div className="divide-y divide-border">
-                {filteredUsers.map((user) => (
+                {users.map((user) => (
                   <button
                     key={user.id}
                     onClick={() => {

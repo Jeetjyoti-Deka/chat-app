@@ -1,10 +1,10 @@
 export function createChatSocket(
   room: string,
-  user: string,
+  // user: string,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   onMessage: (data: any) => void,
 ) {
-  const ws = new WebSocket(`ws://localhost:8080/ws?room=${room}&user=${user}`);
+  const ws = new WebSocket(`ws://localhost:8080/ws?room=${room}`);
 
   ws.onopen = () => {
     console.log("WebSocket connected");

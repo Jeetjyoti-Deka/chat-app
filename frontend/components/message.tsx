@@ -3,14 +3,23 @@
 import { cn } from "@/lib/utils";
 
 interface MessageProps {
-  role: "user" | "assistant";
-  content: string;
-  timestamp?: string;
+  id: string;
+  type: string;
+  roomId: string;
+  senderId: string;
+  payload: any;
+  timestamp: string;
 }
 
-export function Message({ role, content, timestamp }: MessageProps) {
-  const isUser = role === "user";
-
+export function Message({
+  id,
+  senderId,
+  roomId,
+  payload,
+  type,
+  timestamp,
+}: MessageProps) {
+  const isUser = true;
   return (
     <div
       className={cn(
@@ -26,7 +35,7 @@ export function Message({ role, content, timestamp }: MessageProps) {
             : "bg-muted text-muted-foreground rounded-bl-sm",
         )}
       >
-        <p className="text-sm leading-relaxed">{content}</p>
+        <p className="text-sm leading-relaxed">{payload.text}</p>
         {timestamp && (
           <p
             className={cn(
