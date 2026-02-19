@@ -15,6 +15,8 @@ export function createChatSocket(
   ws.onmessage = (event) => {
     try {
       const data = JSON.parse(event.data);
+      console.log("ws message data: ", data);
+
       onMessage(data);
     } catch {
       console.error("invalid message", event.data);

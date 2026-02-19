@@ -23,20 +23,22 @@ export function ChatInput({ onSendMessage, disabled = false }: ChatInputProps) {
     }
   }, [message]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const sendMessage = () => {
+    if (!message.trim() || disabled) return;
+
+    onSendMessage(message.trim());
+    setMessage("");
+    textareaRef.current?.style.setProperty("height", "auto");
+  };
+
+  const handleSubmit = (e: React.SubmitEvent) => {
     e.preventDefault();
-    if (message.trim() && !disabled) {
-      onSendMessage(message.trim());
-      setMessage("");
-      if (textareaRef.current) {
-        textareaRef.current.style.height = "auto";
-      }
-    }
+    sendMessage();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && e.ctrlKey) {
-      handleSubmit(e);
+    if (e.key === "Enter") {
+      sendMessage();
     }
   };
 

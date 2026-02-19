@@ -36,8 +36,6 @@ export function ChatSidebar({ onNewConversation }: ChatSidebarProps) {
     return <div>Loading...</div>;
   }
 
-  console.log("rooms: ", rooms);
-
   return (
     <div className="w-64 bg-card border-r border-border h-screen flex flex-col animate-fade-in">
       {/* Header */}

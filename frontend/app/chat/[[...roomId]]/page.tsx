@@ -8,21 +8,13 @@ import { ChatSidebar } from "@/components/chat-sidebar";
 import { UserSearchDialog } from "@/components/user-search-dialog";
 import { notFound, useRouter } from "next/navigation";
 import { createChatSocket } from "@/lib/ws";
-
-interface ChatMessage {
-  id: string;
-  type: string;
-  roomId: string;
-  senderId: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  payload: any;
-  timestamp: string;
-}
+import { roomsApi } from "@/lib/api/rooms";
+import type { Message as MessageType } from "@/lib/types/message";
 
 interface Conversation {
   id: string;
   name: string;
-  messages: ChatMessage[];
+  messages: MessageType[];
 }
 interface ChatPageProps {
   params: Promise<{
@@ -33,9 +25,9 @@ interface ChatPageProps {
 export default function ChatPage({ params }: ChatPageProps) {
   const { roomId: roomIdArr } = use(params);
   const roomId = roomIdArr?.[0];
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<MessageType[]>([]);
   const [activeConversationId, setActiveConversationId] = useState("1");
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [showUserSearch, setShowUserSearch] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
@@ -58,6 +50,17 @@ export default function ChatPage({ params }: ChatPageProps) {
   useEffect(() => {
     if (!roomId) return;
 
+    const getRoomMessages = async () => {
+      try {
+        const res = await roomsApi.getRoomMessages(roomId);
+        setMessages(res.messages);
+      } catch (e) {
+        console.error(e);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
     console.log("roomid:", roomId);
 
     // 🔥 Close any existing socket before creating a new one
@@ -67,10 +70,14 @@ export default function ChatPage({ params }: ChatPageProps) {
     }
 
     const ws = createChatSocket(roomId, (data) => {
+      console.log("ws message data: ", data);
+
       setMessages((prev) => [...prev, data]);
     });
 
     wsRef.current = ws;
+
+    getRoomMessages();
 
     return () => {
       // Cleanup on unmount
@@ -196,7 +203,7 @@ export default function ChatPage({ params }: ChatPageProps) {
           {messages.map((message) => (
             <Message
               key={message.id}
-              id="12345"
+              id={message.id}
               roomId={message.roomId}
               senderId={message.senderId}
               type={message.type}
