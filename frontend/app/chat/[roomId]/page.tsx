@@ -1,13 +1,11 @@
 "use client";
 
-import { useState, useRef, useEffect, use } from "react";
 import { ChatHeader } from "@/components/chat-header";
-import { Message } from "@/components/message";
 import { ChatInput } from "@/components/chat-input";
+import { Message } from "@/components/message";
 import { UserSearchDialog } from "@/components/user-search-dialog";
-import { createChatSocket } from "@/lib/ws";
-import { roomsApi } from "@/lib/api/rooms";
-import type { Message as MessageType } from "@/lib/types/message";
+import { useChat } from "@/contexts/chat-context";
+import { useEffect, useRef, useState } from "react";
 
 interface ChatPageProps {
   params: Promise<{
@@ -16,13 +14,12 @@ interface ChatPageProps {
 }
 
 export default function ChatPage({ params }: ChatPageProps) {
-  const { roomId } = use(params);
-  const [messages, setMessages] = useState<MessageType[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
   const [showUserSearch, setShowUserSearch] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
-  const wsRef = useRef<WebSocket | null>(null);
+
+  const { messages, sendMessage } = useChat();
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -32,78 +29,11 @@ export default function ChatPage({ params }: ChatPageProps) {
     scrollToBottom();
   }, [messages]);
 
-  useEffect(() => {
-    if (!roomId) return;
-
-    const getRoomMessages = async () => {
-      try {
-        const res = await roomsApi.getRoomMessages(roomId);
-        setMessages(res.messages);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    console.log("roomid:", roomId);
-
-    // 🔥 Close any existing socket before creating a new one
-    if (wsRef.current) {
-      wsRef.current.close();
-      wsRef.current = null;
-    }
-
-    const ws = createChatSocket(roomId, (data) => {
-      console.log("ws message data: ", data);
-
-      setMessages((prev) => [...prev, data]);
-    });
-
-    wsRef.current = ws;
-
-    getRoomMessages();
-
-    return () => {
-      // Cleanup on unmount
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
-      }
-    };
-  }, [roomId]);
-
   const getTimestamp = () => {
     return new Date().toLocaleTimeString("en-US", {
       hour: "2-digit",
       minute: "2-digit",
     });
-  };
-
-  const handleSendMessage = (content: string) => {
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-      console.error("WebSocket not connected");
-      return;
-    }
-
-    // Optimistic UI update
-    // setConversations((prev) =>
-    //   prev.map((conv) =>
-    //     conv.id === activeConversationId
-    //       ? { ...conv, messages: [...conv.messages, userMessage] }
-    //       : conv,
-    //   ),
-    // );
-
-    // Send to backend
-    wsRef.current.send(
-      JSON.stringify({
-        type: "chat",
-        senderId: "13407561-c24a-4625-93fe-aaf76e391fb5",
-        payload: { text: content },
-        timestamp: new Date(),
-      }),
-    );
   };
 
   // TODO: handle chat not found
@@ -146,7 +76,7 @@ export default function ChatPage({ params }: ChatPageProps) {
         </div>
 
         <div className="border-t border-border bg-card p-6">
-          <ChatInput onSendMessage={handleSendMessage} disabled={isLoading} />
+          <ChatInput onSendMessage={sendMessage} disabled={isLoading} />
         </div>
       </div>
 

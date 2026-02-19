@@ -23,13 +23,13 @@ export default function ConversationItem({ room }: { room: RoomPreview }) {
       key={room.roomId}
       onMouseEnter={() => setHoveredId(room.roomId)}
       onMouseLeave={() => setHoveredId(null)}
-      className="group animate-in-up"
+      className="group animate-in-up relative"
     >
       <button
         onClick={() => onSelectRoom()}
         className={`w-full text-left px-4 py-3 rounded-lg transition-all duration-200 flex-1 ${
           roomId === room.roomId
-            ? "bg-primary text-primary-foreground"
+            ? "bg-primary text-primary-foreground group-hover:bg-primary/70"
             : "text-foreground hover:bg-muted"
         }`}
       >

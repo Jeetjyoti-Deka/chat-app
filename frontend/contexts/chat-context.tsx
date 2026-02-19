@@ -1,0 +1,88 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+"use client";
+
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createChatSocket } from "@/lib/ws";
+import { useParams } from "next/navigation";
+import { roomsApi } from "@/lib/api/rooms";
+
+type ChatContextType = {
+  messages: any[];
+  sendMessage: (msg: any) => void;
+};
+
+const ChatContext = createContext<ChatContextType | null>(null);
+
+export function ChatProvider({ children }: { children: React.ReactNode }) {
+  const params = useParams();
+  const roomId = params.roomId as string | undefined;
+
+  const [messages, setMessages] = useState<any[]>([]);
+  const wsRef = useRef<WebSocket | null>(null);
+
+  useEffect(() => {
+    if (!roomId) return;
+
+    const getRoomMessages = async () => {
+      try {
+        const res = await roomsApi.getRoomMessages(roomId);
+        setMessages(res.messages);
+      } catch (e) {
+        console.error(e);
+      } finally {
+        // setIsLoading(false);
+      }
+    };
+
+    console.log("roomid:", roomId);
+
+    // 🔥 Close any existing socket before creating a new one
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+
+    const ws = createChatSocket(roomId, (data) => {
+      console.log("ws message data: ", data);
+
+      setMessages((prev) => [...prev, data]);
+    });
+
+    wsRef.current = ws;
+
+    getRoomMessages();
+
+    return () => {
+      // Cleanup on unmount
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [roomId]);
+
+  const sendMessage = (content: any) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: "chat",
+          senderId: "13407561-c24a-4625-93fe-aaf76e391fb5",
+          payload: { text: content },
+          timestamp: new Date(),
+        }),
+      );
+    }
+  };
+
+  return (
+    <ChatContext.Provider value={{ messages, sendMessage }}>
+      {children}
+    </ChatContext.Provider>
+  );
+}
+
+export const useChat = () => {
+  const ctx = useContext(ChatContext);
+  if (!ctx) throw new Error("useChat must be used inside ChatProvider");
+  return ctx;
+};

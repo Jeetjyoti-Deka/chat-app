@@ -1,12 +1,11 @@
 "use client";
 
-import { Plus, X } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { roomsApi } from "@/lib/api/rooms";
 import type { RoomPreview } from "@/lib/types/room";
 import ConversationItem from "./chat/conversation-item";
-// import ConversationItem from "./ConversationItem";
 
 interface ChatSidebarProps {
   onNewConversation: () => void;
