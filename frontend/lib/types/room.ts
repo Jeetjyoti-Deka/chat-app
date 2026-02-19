@@ -7,11 +7,11 @@ export type Room = {
 };
 
 export type RoomPreview = {
-  room_id: string;
+  roomId: string;
 
-  other_user: User;
+  otherUser: User;
 
-  last_message: Message | null;
+  lastMessage: Message | null;
 
-  unread_count: number;
+  unreadCount: number;
 };

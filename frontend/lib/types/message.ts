@@ -9,7 +9,7 @@ export type MessagePayload = TextMessagePayload;
 
 export type Message = {
   id: string;
-  room_id: string;
-  sender_id: string;
-  created_at: string;
+  roomId: string;
+  senderId: string;
+  timestamp: string;
 } & MessagePayload;

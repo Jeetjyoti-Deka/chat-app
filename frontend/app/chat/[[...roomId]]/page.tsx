@@ -56,17 +56,28 @@ export default function ChatPage({ params }: ChatPageProps) {
   }, [messages]);
 
   useEffect(() => {
-    if (!roomId) {
-      return;
+    if (!roomId) return;
+
+    console.log("roomid:", roomId);
+
+    // 🔥 Close any existing socket before creating a new one
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
     }
+
     const ws = createChatSocket(roomId, (data) => {
       setMessages((prev) => [...prev, data]);
     });
+
     wsRef.current = ws;
 
     return () => {
-      ws.close();
-      wsRef.current = null;
+      // Cleanup on unmount
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
     };
   }, [roomId]);
 
@@ -103,49 +114,49 @@ export default function ChatPage({ params }: ChatPageProps) {
     );
   };
 
-  const handleUserSelect = async (user: { id: string; username: string }) => {
-    // Check if conversation with this user already exists
-    // const existingConversation = conversations.find((c) => c.id === user.id);
+  // const handleUserSelect = async (user: { id: string; username: string }) => {
+  //   // Check if conversation with this user already exists
+  //   // const existingConversation = conversations.find((c) => c.id === user.id);
 
-    const res = await fetch("http://localhost:8080/rooms/direct", {
-      method: "POST",
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ userId: user.id }),
-    });
+  //   const res = await fetch("http://localhost:8080/rooms/direct", {
+  //     method: "POST",
+  //     credentials: "include",
+  //     headers: {
+  //       "Content-Type": "application/json",
+  //     },
+  //     body: JSON.stringify({ userId: user.id }),
+  //   });
 
-    if (!res.ok) {
-      alert("Something went wrong.");
-    }
+  //   if (!res.ok) {
+  //     alert("Something went wrong.");
+  //   }
 
-    const data = await res.json();
-    if ("roomId" in data && data.roomId != "") {
-      router.push(`/chat/${data.roomId}`);
-    }
+  //   const data = await res.json();
+  //   if ("roomId" in data && data.roomId != "") {
+  //     router.push(`/chat/${data.roomId}`);
+  //   }
 
-    // if (existingConversation) {
-    //   setActiveConversationId(user.id);
-    //   return;
-    // }
+  //   // if (existingConversation) {
+  //   //   setActiveConversationId(user.id);
+  //   //   return;
+  //   // }
 
-    // // Create new conversation with selected user
-    // const newConversation: Conversation = {
-    //   id: user.id,
-    //   name: user.username,
-    //   messages: [
-    //     {
-    //       id: "1",
-    //       role: "assistant",
-    //       content: `Hey! I'm ${user.username}. How can I help you today?`,
-    //       timestamp: getTimestamp(),
-    //     },
-    //   ],
-    // };
-    // setConversations((prev) => [newConversation, ...prev]);
-    setActiveConversationId(user.id);
-  };
+  //   // // Create new conversation with selected user
+  //   // const newConversation: Conversation = {
+  //   //   id: user.id,
+  //   //   name: user.username,
+  //   //   messages: [
+  //   //     {
+  //   //       id: "1",
+  //   //       role: "assistant",
+  //   //       content: `Hey! I'm ${user.username}. How can I help you today?`,
+  //   //       timestamp: getTimestamp(),
+  //   //     },
+  //   //   ],
+  //   // };
+  //   // setConversations((prev) => [newConversation, ...prev]);
+  //   setActiveConversationId(user.id);
+  // };
 
   // const handleDeleteConversation = (id: string) => {
   //   setConversations((prev) => prev.filter((conv) => conv.id !== id));
@@ -156,9 +167,9 @@ export default function ChatPage({ params }: ChatPageProps) {
   //   }
   // };
 
-  const handleNewConversation = () => {
-    // Implement new conversation logic here
-  };
+  // const handleNewConversation = () => {
+  //   // Implement new conversation logic here
+  // };
 
   // const sidebarConversations = conversations.map((conv) => ({
   //   id: conv.id,
@@ -173,13 +184,7 @@ export default function ChatPage({ params }: ChatPageProps) {
 
   return (
     <div className="flex h-screen bg-background">
-      <ChatSidebar
-        conversations={[]}
-        activeConversationId={activeConversationId}
-        onSelectConversation={setActiveConversationId}
-        onNewConversation={() => setShowUserSearch(true)}
-        onDeleteConversation={() => {}}
-      />
+      <ChatSidebar onNewConversation={() => setShowUserSearch(true)} />
 
       <div className="flex-1 flex flex-col">
         <ChatHeader title={"Jeet"} subtitle="A smooth conversation" />
@@ -222,7 +227,7 @@ export default function ChatPage({ params }: ChatPageProps) {
       <UserSearchDialog
         isOpen={showUserSearch}
         onClose={() => setShowUserSearch(false)}
-        onSelectUser={handleUserSelect}
+        // TODO: fix this
         existingConversationIds={[]}
       />
     </div>

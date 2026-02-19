@@ -1,22 +1,23 @@
 "use client";
 
-import { cn } from "@/lib/utils";
+import { cn, formatMessageTime } from "@/lib/utils";
 
 interface MessageProps {
   id: string;
   type: string;
   roomId: string;
   senderId: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   payload: any;
   timestamp: string;
 }
 
 export function Message({
   id,
-  senderId,
-  roomId,
+  // senderId,
+  // roomId,
   payload,
-  type,
+  // type,
   timestamp,
 }: MessageProps) {
   const isUser = true;
@@ -26,6 +27,7 @@ export function Message({
         "flex gap-3 animate-in-up",
         isUser ? "justify-end" : "justify-start",
       )}
+      key={id}
     >
       <div
         className={cn(
@@ -43,7 +45,7 @@ export function Message({
               isUser ? "text-primary-foreground" : "text-muted-foreground",
             )}
           >
-            {timestamp}
+            {formatMessageTime(timestamp)}
           </p>
         )}
       </div>

@@ -7,6 +7,6 @@ export const roomsApi = {
   },
 
   async list() {
-    return apiClient.get<RoomPreview[]>("/rooms");
+    return apiClient.get<{ rooms: RoomPreview[] }>("/rooms");
   },
 };

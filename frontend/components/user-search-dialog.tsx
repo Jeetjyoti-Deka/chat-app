@@ -1,36 +1,35 @@
 "use client";
 
 import debounce from "lodash.debounce";
-
 import { X, Search } from "lucide-react";
 import { useState, useMemo, useEffect } from "react";
+import { useRouter } from "next/navigation";
 
-interface User {
-  id: string;
-  username: string;
-}
+import type { User } from "@/lib/types/user";
+import { usersApi } from "@/lib/api/users";
+import { roomsApi } from "@/lib/api/rooms";
 
 interface UserSearchDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelectUser: (user: User) => void;
   existingConversationIds: string[];
 }
 
 export function UserSearchDialog({
   isOpen,
   onClose,
-  onSelectUser,
   existingConversationIds,
 }: UserSearchDialogProps) {
+  const router = useRouter();
+
   const [searchQuery, setSearchQuery] = useState("");
-
   const [debouncedQuery, setDebouncedQuery] = useState("");
-
   const [users, setUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isCreatingRoom, setIsCreatingRoom] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Debounce input
   const debouncedSetQuery = useMemo(
     () =>
       debounce((value: string) => {
@@ -43,60 +42,59 @@ export function UserSearchDialog({
     debouncedSetQuery(searchQuery);
 
     return () => {
-      debouncedSetQuery.cancel(); // cleanup on unmount
+      debouncedSetQuery.cancel();
     };
   }, [searchQuery, debouncedSetQuery]);
 
+  // Fetch users
   useEffect(() => {
     if (!debouncedQuery.trim()) {
       setUsers([]);
       return;
     }
 
-    const controller = new AbortController();
-
     const fetchUsers = async () => {
-      console.log("running fetch users");
-
       try {
         setIsLoading(true);
         setError(null);
 
-        const res = await fetch(
-          `http://localhost:8080/users/search?q=${encodeURIComponent(
-            debouncedQuery,
-          )}&limit=20&offset=0`,
-          {
-            method: "GET",
-            credentials: "include", // if using cookies
-            signal: controller.signal,
-          },
+        const data = await usersApi.search(debouncedQuery);
+
+        const filtered = data.users.filter(
+          (user) => !existingConversationIds.includes(user.id),
         );
 
-        if (!res.ok) {
-          throw new Error("Failed to fetch users");
-        }
-
-        const data = await res.json();
-
-        setUsers(data.users || []);
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } catch (err: any) {
-        if (err.name !== "AbortError") {
-          setError("Something went wrong");
-        }
+        setUsers(filtered);
+      } catch {
+        setError("Something went wrong");
       } finally {
         setIsLoading(false);
       }
     };
-    if (debouncedQuery.length > 0) {
-      fetchUsers();
-    }
 
-    return () => {
-      controller.abort(); // cancel previous request
-    };
+    fetchUsers();
   }, [debouncedQuery, existingConversationIds]);
+
+  const handleStartChat = async (user: User) => {
+    try {
+      setIsCreatingRoom(true);
+      setError(null);
+
+      const res = await roomsApi.createDirect(user.id);
+
+      // Navigate to chat room
+      router.push(`/chat/${res.room_id}`);
+
+      // Reset state
+      setSearchQuery("");
+      setUsers([]);
+      onClose();
+    } catch {
+      setError("Failed to create chat room");
+    } finally {
+      setIsCreatingRoom(false);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -149,7 +147,13 @@ export function UserSearchDialog({
 
           {/* Users List */}
           <div className="max-h-96 overflow-y-auto">
-            {users.length === 0 ? (
+            {isLoading && (
+              <div className="py-8 text-center text-sm text-muted-foreground">
+                Searching...
+              </div>
+            )}
+
+            {!isLoading && users.length === 0 && (
               <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
                 <div className="text-muted-foreground text-sm mb-2">
                   {debouncedQuery
@@ -165,21 +169,21 @@ export function UserSearchDialog({
                   </button>
                 )}
               </div>
-            ) : (
+            )}
+
+            {!isLoading && users.length > 0 && (
               <div className="divide-y divide-border">
                 {users.map((user) => (
                   <button
                     key={user.id}
-                    onClick={() => {
-                      onSelectUser(user);
-                      onClose();
-                      setSearchQuery("");
-                    }}
-                    className="w-full px-6 py-3 text-left hover:bg-muted transition-colors duration-200 flex items-center gap-3"
+                    disabled={isCreatingRoom}
+                    onClick={() => handleStartChat(user)}
+                    className="w-full px-6 py-3 text-left hover:bg-muted transition-colors duration-200 flex items-center gap-3 disabled:opacity-50"
                   >
                     <div className="w-10 h-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-semibold text-sm">
-                      {user.username.charAt(0)}
+                      {user.username.charAt(0).toUpperCase()}
                     </div>
+
                     <div className="flex-1">
                       <div className="font-medium text-foreground">
                         {user.username}
@@ -190,6 +194,12 @@ export function UserSearchDialog({
                     </div>
                   </button>
                 ))}
+              </div>
+            )}
+
+            {error && (
+              <div className="py-6 text-center text-sm text-red-500">
+                {error}
               </div>
             )}
           </div>
