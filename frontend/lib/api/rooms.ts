@@ -4,7 +4,7 @@ import { apiClient } from "./client";
 
 export const roomsApi = {
   async createDirect(userId: string) {
-    return apiClient.post<{ room_id: string }>("/rooms/direct", { userId });
+    return apiClient.post<{ roomId: string }>("/rooms/direct", { userId });
   },
 
   async list() {

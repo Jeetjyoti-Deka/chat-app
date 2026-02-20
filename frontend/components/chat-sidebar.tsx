@@ -6,14 +6,12 @@ import { useEffect, useState } from "react";
 import { roomsApi } from "@/lib/api/rooms";
 import type { RoomPreview } from "@/lib/types/room";
 import ConversationItem from "./chat/conversation-item";
+import { useChat } from "@/contexts/chat-context";
 
-interface ChatSidebarProps {
-  onNewConversation: () => void;
-}
-
-export function ChatSidebar({ onNewConversation }: ChatSidebarProps) {
+export function ChatSidebar() {
   const [rooms, setRooms] = useState<RoomPreview[]>([]);
   const [loading, setLoading] = useState(true);
+  const { toggleUserSearch } = useChat();
 
   useEffect(() => {
     async function load() {
@@ -40,7 +38,9 @@ export function ChatSidebar({ onNewConversation }: ChatSidebarProps) {
       {/* Header */}
       <div className="p-4 border-b border-border">
         <button
-          onClick={onNewConversation}
+          onClick={() => {
+            toggleUserSearch(true);
+          }}
           className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-primary text-primary-foreground font-medium hover:opacity-90 transition-opacity duration-200"
         >
           <Plus size={18} />

@@ -9,6 +9,8 @@ import { roomsApi } from "@/lib/api/rooms";
 type ChatContextType = {
   messages: any[];
   sendMessage: (msg: any) => void;
+  showUserSearch: boolean;
+  toggleUserSearch: (val: boolean) => void;
 };
 
 const ChatContext = createContext<ChatContextType | null>(null);
@@ -19,6 +21,12 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
   const [messages, setMessages] = useState<any[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
+
+  const [showUserSearch, setShowUserSearch] = useState(false);
+
+  const toggleUserSearch = (val: boolean) => {
+    setShowUserSearch(val);
+  };
 
   useEffect(() => {
     if (!roomId) return;
@@ -34,8 +42,6 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    console.log("roomid:", roomId);
-
     // 🔥 Close any existing socket before creating a new one
     if (wsRef.current) {
       wsRef.current.close();
@@ -43,8 +49,6 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     }
 
     const ws = createChatSocket(roomId, (data) => {
-      console.log("ws message data: ", data);
-
       setMessages((prev) => [...prev, data]);
     });
 
@@ -75,7 +79,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <ChatContext.Provider value={{ messages, sendMessage }}>
+    <ChatContext.Provider
+      value={{ messages, sendMessage, showUserSearch, toggleUserSearch }}
+    >
       {children}
     </ChatContext.Provider>
   );

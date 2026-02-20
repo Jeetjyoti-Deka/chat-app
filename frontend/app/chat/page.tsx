@@ -1,8 +1,10 @@
 "use client";
 
+import { useChat } from "@/contexts/chat-context";
 import { MessageCircle, Plus } from "lucide-react";
 
 const ChatNotSelectedPage = () => {
+  const { toggleUserSearch } = useChat();
   return (
     <div className="flex-1 flex flex-col items-center justify-center p-6 bg-background">
       <div className="text-center max-w-md animate-in-up">
@@ -26,7 +28,9 @@ const ChatNotSelectedPage = () => {
 
         {/* CTA Button */}
         <button
-          onClick={() => {}}
+          onClick={() => {
+            toggleUserSearch(true);
+          }}
           className="inline-flex items-center gap-2 px-6 py-3 bg-primary text-primary-foreground rounded-lg font-medium hover:opacity-90 transition-opacity duration-200 hover:scale-105 transform"
         >
           <Plus size={20} />

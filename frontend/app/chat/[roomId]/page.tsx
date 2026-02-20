@@ -15,7 +15,6 @@ interface ChatPageProps {
 
 export default function ChatPage({ params }: ChatPageProps) {
   const [isLoading, setIsLoading] = useState(false);
-  const [showUserSearch, setShowUserSearch] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
 
@@ -79,14 +78,6 @@ export default function ChatPage({ params }: ChatPageProps) {
           <ChatInput onSendMessage={sendMessage} disabled={isLoading} />
         </div>
       </div>
-
-      {/* User Search Dialog */}
-      <UserSearchDialog
-        isOpen={showUserSearch}
-        onClose={() => setShowUserSearch(false)}
-        // TODO: fix this
-        existingConversationIds={[]}
-      />
     </>
   );
 }

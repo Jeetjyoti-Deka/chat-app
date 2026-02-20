@@ -8,19 +8,17 @@ import { useRouter } from "next/navigation";
 import type { User } from "@/lib/types/user";
 import { usersApi } from "@/lib/api/users";
 import { roomsApi } from "@/lib/api/rooms";
+import { useChat } from "@/contexts/chat-context";
 
 interface UserSearchDialogProps {
-  isOpen: boolean;
-  onClose: () => void;
   existingConversationIds: string[];
 }
 
 export function UserSearchDialog({
-  isOpen,
-  onClose,
   existingConversationIds,
 }: UserSearchDialogProps) {
   const router = useRouter();
+  const { showUserSearch, toggleUserSearch } = useChat();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -83,12 +81,12 @@ export function UserSearchDialog({
       const res = await roomsApi.createDirect(user.id);
 
       // Navigate to chat room
-      router.push(`/chat/${res.room_id}`);
+      router.push(`/chat/${res.roomId}`);
 
       // Reset state
       setSearchQuery("");
       setUsers([]);
-      onClose();
+      toggleUserSearch(false);
     } catch {
       setError("Failed to create chat room");
     } finally {
@@ -96,13 +94,15 @@ export function UserSearchDialog({
     }
   };
 
-  if (!isOpen) return null;
+  if (!showUserSearch) return null;
 
   return (
     <>
       {/* Overlay */}
       <div
-        onClick={onClose}
+        onClick={() => {
+          toggleUserSearch(false);
+        }}
         className="fixed inset-0 bg-black/50 z-40 animate-fade-in"
       />
 
@@ -120,7 +120,9 @@ export function UserSearchDialog({
               </p>
             </div>
             <button
-              onClick={onClose}
+              onClick={() => {
+                toggleUserSearch(false);
+              }}
               className="p-2 hover:bg-muted rounded-lg transition-colors duration-200"
             >
               <X size={20} className="text-muted-foreground" />
