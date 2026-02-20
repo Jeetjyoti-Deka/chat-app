@@ -34,7 +34,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
     const getRoomMessages = async () => {
       try {
-        const res = await roomsApi.getRoomMessages(activeRoom);
+        const res = await roomsApi.getRoomMessages(activeRoom.roomId);
         setMessages(res.messages);
       } catch (e) {
         console.error(e);
@@ -49,8 +49,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       wsRef.current = null;
     }
 
-    const ws = createChatSocket(activeRoom, (data) => {
-      updateRoom(activeRoom, data);
+    const ws = createChatSocket(activeRoom.roomId, (data) => {
+      updateRoom(activeRoom.roomId, data);
       setMessages((prev) => [...prev, data]);
     });
 

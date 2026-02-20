@@ -36,7 +36,7 @@ export default function ChatPage({ params }: ChatPageProps) {
   return (
     <>
       <div className="flex-1 flex flex-col">
-        <ChatHeader title={"Jeet"} subtitle="A smooth conversation" />
+        <ChatHeader />
 
         <div
           ref={scrollAreaRef}

@@ -4,13 +4,13 @@ import { roomsApi } from "@/lib/api/rooms";
 import { Message } from "@/lib/types/message";
 import { RoomPreview } from "@/lib/types/room";
 import { useParams } from "next/navigation";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 type RoomContextType = {
   rooms: RoomPreview[];
   roomsLoading: boolean;
   addNewRoom: (room: RoomPreview) => void;
-  activeRoom: string | undefined;
+  activeRoom: RoomPreview | undefined;
   updateRoom: (roomId: string, lastMessage: Message) => void;
 };
 
@@ -21,6 +21,10 @@ export function RoomsProvider({ children }: { children: React.ReactNode }) {
   const activeRoomId = params.roomId as string | undefined;
   const [rooms, setRooms] = useState<RoomPreview[]>([]);
   const [roomsLoading, setRoomsLoading] = useState(true);
+
+  const activeRoom = useMemo(() => {
+    return rooms.find((r) => r.roomId === activeRoomId);
+  }, [rooms, activeRoomId]);
 
   const addNewRoom = (room: RoomPreview) => {
     setRooms((prev) => [room, ...prev]);
@@ -60,7 +64,7 @@ export function RoomsProvider({ children }: { children: React.ReactNode }) {
         rooms,
         roomsLoading,
         addNewRoom,
-        activeRoom: activeRoomId,
+        activeRoom,
         updateRoom,
       }}
     >
