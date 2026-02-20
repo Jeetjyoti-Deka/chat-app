@@ -1,35 +1,16 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useEffect, useState } from "react";
 
-import { roomsApi } from "@/lib/api/rooms";
-import type { RoomPreview } from "@/lib/types/room";
-import ConversationItem from "./chat/conversation-item";
 import { useChat } from "@/contexts/chat-context";
+import { useRooms } from "@/contexts/room-context";
+import ConversationItem from "./chat/conversation-item";
 
 export function ChatSidebar() {
-  const [rooms, setRooms] = useState<RoomPreview[]>([]);
-  const [loading, setLoading] = useState(true);
   const { toggleUserSearch } = useChat();
+  const { rooms, roomsLoading } = useRooms();
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const data = await roomsApi.list();
-
-        setRooms(data.rooms);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    load();
-  }, []);
-
-  if (loading) {
+  if (roomsLoading) {
     return <div>Loading...</div>;
   }
 
