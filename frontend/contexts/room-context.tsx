@@ -1,6 +1,7 @@
 "use client";
 
 import { roomsApi } from "@/lib/api/rooms";
+import { Message } from "@/lib/types/message";
 import { RoomPreview } from "@/lib/types/room";
 import { useParams } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
@@ -10,6 +11,7 @@ type RoomContextType = {
   roomsLoading: boolean;
   addNewRoom: (room: RoomPreview) => void;
   activeRoom: string | undefined;
+  updateRoom: (roomId: string, lastMessage: Message) => void;
 };
 
 const RoomContext = createContext<RoomContextType | null>(null);
@@ -22,6 +24,18 @@ export function RoomsProvider({ children }: { children: React.ReactNode }) {
 
   const addNewRoom = (room: RoomPreview) => {
     setRooms((prev) => [room, ...prev]);
+  };
+
+  const updateRoom = (roomId: string, lastMessage: Message) => {
+    setRooms((prev) =>
+      prev.map((r) => {
+        if (r.roomId == roomId) {
+          return { ...r, lastMessage };
+        } else {
+          return r;
+        }
+      }),
+    );
   };
 
   async function getRooms() {
@@ -42,7 +56,13 @@ export function RoomsProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <RoomContext.Provider
-      value={{ rooms, roomsLoading, addNewRoom, activeRoom: activeRoomId }}
+      value={{
+        rooms,
+        roomsLoading,
+        addNewRoom,
+        activeRoom: activeRoomId,
+        updateRoom,
+      }}
     >
       {children}
     </RoomContext.Provider>

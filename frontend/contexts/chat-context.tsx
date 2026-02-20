@@ -6,6 +6,7 @@ import { Message } from "@/lib/types/message";
 import { createChatSocket } from "@/lib/ws";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useRooms } from "./room-context";
+import { RoomPreview } from "@/lib/types/room";
 
 type ChatContextType = {
   messages: any[];
@@ -17,7 +18,7 @@ type ChatContextType = {
 const ChatContext = createContext<ChatContextType | null>(null);
 
 export function ChatProvider({ children }: { children: React.ReactNode }) {
-  const { activeRoom } = useRooms();
+  const { activeRoom, updateRoom } = useRooms();
 
   const [messages, setMessages] = useState<Message[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
@@ -49,6 +50,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     }
 
     const ws = createChatSocket(activeRoom, (data) => {
+      updateRoom(activeRoom, data);
       setMessages((prev) => [...prev, data]);
     });
 
