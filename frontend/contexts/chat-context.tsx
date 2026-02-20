@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createChatSocket } from "@/lib/ws";
 import { useParams } from "next/navigation";
 import { roomsApi } from "@/lib/api/rooms";
+import { Message } from "@/lib/types/message";
 
 type ChatContextType = {
   messages: any[];
@@ -19,7 +20,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const params = useParams();
   const roomId = params.roomId as string | undefined;
 
-  const [messages, setMessages] = useState<any[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
 
   const [showUserSearch, setShowUserSearch] = useState(false);

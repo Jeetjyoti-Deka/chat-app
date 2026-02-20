@@ -28,13 +28,6 @@ export default function ChatPage({ params }: ChatPageProps) {
     scrollToBottom();
   }, [messages]);
 
-  const getTimestamp = () => {
-    return new Date().toLocaleTimeString("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
-
   // TODO: handle chat not found
   // if (roomIdArr && roomIdArr.length > 1) {
   //   return notFound();
