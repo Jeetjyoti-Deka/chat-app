@@ -2,42 +2,48 @@
 
 import { roomsApi } from "@/lib/api/rooms";
 import { RoomPreview } from "@/lib/types/room";
+import { useParams } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
 
 type RoomContextType = {
   rooms: RoomPreview[];
   roomsLoading: boolean;
   addNewRoom: (room: RoomPreview) => void;
+  activeRoom: string | undefined;
 };
 
 const RoomContext = createContext<RoomContextType | null>(null);
 
 export function RoomsProvider({ children }: { children: React.ReactNode }) {
+  const params = useParams();
+  const activeRoomId = params.roomId as string | undefined;
   const [rooms, setRooms] = useState<RoomPreview[]>([]);
   const [roomsLoading, setRoomsLoading] = useState(true);
 
   const addNewRoom = (room: RoomPreview) => {
-    setRooms((prev) => [...prev, room]);
+    setRooms((prev) => [room, ...prev]);
   };
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const data = await roomsApi.list();
+  async function getRooms() {
+    try {
+      const data = await roomsApi.list();
 
-        setRooms(data.rooms);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setRoomsLoading(false);
-      }
+      setRooms(data.rooms);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setRoomsLoading(false);
     }
+  }
 
-    load();
+  useEffect(() => {
+    getRooms();
   }, []);
 
   return (
-    <RoomContext.Provider value={{ rooms, roomsLoading, addNewRoom }}>
+    <RoomContext.Provider
+      value={{ rooms, roomsLoading, addNewRoom, activeRoom: activeRoomId }}
+    >
       {children}
     </RoomContext.Provider>
   );

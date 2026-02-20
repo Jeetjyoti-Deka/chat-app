@@ -1,17 +1,17 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
+import { useRooms } from "@/contexts/room-context";
 import type { RoomPreview } from "@/lib/types/room";
-import { X } from "lucide-react";
-import { useState } from "react";
 import { formatMessageTime } from "@/lib/utils";
+import { X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 export default function ConversationItem({ room }: { room: RoomPreview }) {
   const router = useRouter();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   // const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
-  const params = useParams();
-  const roomId = params.roomId as string;
+  const { activeRoom } = useRooms();
 
   const onSelectRoom = () => {
     router.push(`/chat/${room.roomId}`);
@@ -28,7 +28,7 @@ export default function ConversationItem({ room }: { room: RoomPreview }) {
       <button
         onClick={() => onSelectRoom()}
         className={`w-full text-left px-4 py-3 rounded-lg transition-all duration-200 flex-1 ${
-          roomId === room.roomId
+          activeRoom === room.roomId
             ? "bg-primary text-primary-foreground group-hover:bg-primary/70"
             : "text-foreground hover:bg-muted"
         }`}
@@ -39,7 +39,7 @@ export default function ConversationItem({ room }: { room: RoomPreview }) {
         {room.lastMessage && (
           <div
             className={`text-xs truncate mt-1 ${
-              roomId === room.roomId
+              activeRoom === room.roomId
                 ? "text-primary-foreground/70"
                 : "text-muted-foreground"
             }`}
@@ -51,7 +51,7 @@ export default function ConversationItem({ room }: { room: RoomPreview }) {
         {room.lastMessage?.timestamp && (
           <div
             className={`text-xs mt-1 ${
-              roomId === room.roomId
+              activeRoom === room.roomId
                 ? "text-primary-foreground/50"
                 : "text-muted-foreground"
             }`}

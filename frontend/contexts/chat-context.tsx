@@ -1,11 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { createChatSocket } from "@/lib/ws";
-import { useParams } from "next/navigation";
 import { roomsApi } from "@/lib/api/rooms";
 import { Message } from "@/lib/types/message";
+import { createChatSocket } from "@/lib/ws";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useRooms } from "./room-context";
 
 type ChatContextType = {
   messages: any[];
@@ -17,8 +17,7 @@ type ChatContextType = {
 const ChatContext = createContext<ChatContextType | null>(null);
 
 export function ChatProvider({ children }: { children: React.ReactNode }) {
-  const params = useParams();
-  const roomId = params.roomId as string | undefined;
+  const { activeRoom } = useRooms();
 
   const [messages, setMessages] = useState<Message[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
@@ -30,11 +29,11 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    if (!roomId) return;
+    if (!activeRoom) return;
 
     const getRoomMessages = async () => {
       try {
-        const res = await roomsApi.getRoomMessages(roomId);
+        const res = await roomsApi.getRoomMessages(activeRoom);
         setMessages(res.messages);
       } catch (e) {
         console.error(e);
@@ -49,7 +48,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       wsRef.current = null;
     }
 
-    const ws = createChatSocket(roomId, (data) => {
+    const ws = createChatSocket(activeRoom, (data) => {
       setMessages((prev) => [...prev, data]);
     });
 
@@ -64,7 +63,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         wsRef.current = null;
       }
     };
-  }, [roomId]);
+  }, [activeRoom]);
 
   const sendMessage = (content: any) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
