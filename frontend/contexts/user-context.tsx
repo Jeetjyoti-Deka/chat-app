@@ -4,12 +4,14 @@ import { createContext, useContext, useEffect, useState } from "react";
 
 type UserContextType = {
   currentUser: User | null;
+  userLoading: boolean;
 };
 
 const UserContext = createContext<UserContextType | null>(null);
 
 export function UserProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [userLoading, setUserLoading] = useState(true);
 
   useEffect(() => {
     async function getCurrentUser() {
@@ -18,6 +20,8 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         setCurrentUser(res);
       } catch (e) {
         console.error(e);
+      } finally {
+        setUserLoading(false);
       }
     }
 
@@ -25,7 +29,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <UserContext.Provider value={{ currentUser }}>
+    <UserContext.Provider value={{ currentUser, userLoading }}>
       {children}
     </UserContext.Provider>
   );

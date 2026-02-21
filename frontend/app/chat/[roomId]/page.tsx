@@ -5,6 +5,8 @@ import { ChatInput } from "@/components/chat-input";
 import { Message } from "@/components/message";
 import { UserSearchDialog } from "@/components/user-search-dialog";
 import { useChat } from "@/contexts/chat-context";
+import { useRooms } from "@/contexts/room-context";
+import { useUser } from "@/contexts/user-context";
 import { useEffect, useRef, useState } from "react";
 
 interface ChatPageProps {
@@ -14,11 +16,12 @@ interface ChatPageProps {
 }
 
 export default function ChatPage({ params }: ChatPageProps) {
-  const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
 
-  const { messages, sendMessage } = useChat();
+  const { messages, sendMessage, chatLoading } = useChat();
+  const { roomsLoading } = useRooms();
+  const { userLoading } = useUser();
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -28,10 +31,13 @@ export default function ChatPage({ params }: ChatPageProps) {
     scrollToBottom();
   }, [messages]);
 
-  // TODO: handle chat not found
-  // if (roomIdArr && roomIdArr.length > 1) {
-  //   return notFound();
-  // }
+  if (userLoading || roomsLoading || chatLoading) {
+    return (
+      <div className="w-full h-full flex items-center justify-center">
+        loading...
+      </div>
+    );
+  }
 
   return (
     <>
@@ -46,7 +52,8 @@ export default function ChatPage({ params }: ChatPageProps) {
             <Message key={message.id} message={message} />
           ))}
 
-          {isLoading && (
+          {/* TODO: typing indicator */}
+          {/* {isLoading && (
             <div className="flex gap-3 animate-in-up">
               <div className="flex gap-1 items-center px-4 py-3 rounded-2xl bg-muted rounded-bl-sm">
                 <div className="h-2 w-2 rounded-full bg-muted-foreground animate-pulse-subtle" />
@@ -54,13 +61,13 @@ export default function ChatPage({ params }: ChatPageProps) {
                 <div className="h-2 w-2 rounded-full bg-muted-foreground animate-pulse-subtle animation-delay-200" />
               </div>
             </div>
-          )}
+          )} */}
 
           <div ref={messagesEndRef} />
         </div>
 
         <div className="border-t border-border bg-card p-6">
-          <ChatInput onSendMessage={sendMessage} disabled={isLoading} />
+          <ChatInput onSendMessage={sendMessage} />
         </div>
       </div>
     </>

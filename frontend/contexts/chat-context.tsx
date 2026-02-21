@@ -12,12 +12,14 @@ type ChatContextType = {
   sendMessage: (msg: any) => void;
   showUserSearch: boolean;
   toggleUserSearch: (val: boolean) => void;
+  chatLoading: boolean;
 };
 
 const ChatContext = createContext<ChatContextType | null>(null);
 
 export function ChatProvider({ children }: { children: React.ReactNode }) {
   const { activeRoom, updateRoom } = useRooms();
+  const [chatLoading, setChatLoading] = useState(true);
 
   const [messages, setMessages] = useState<Message[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
@@ -38,7 +40,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       } catch (e) {
         console.error(e);
       } finally {
-        // setIsLoading(false);
+        setChatLoading(false);
       }
     };
 
@@ -81,7 +83,13 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <ChatContext.Provider
-      value={{ messages, sendMessage, showUserSearch, toggleUserSearch }}
+      value={{
+        messages,
+        sendMessage,
+        showUserSearch,
+        toggleUserSearch,
+        chatLoading,
+      }}
     >
       {children}
     </ChatContext.Provider>

@@ -1,10 +1,21 @@
 "use client";
 
 import { useChat } from "@/contexts/chat-context";
+import { useRooms } from "@/contexts/room-context";
+import { useUser } from "@/contexts/user-context";
 import { MessageCircle, Plus } from "lucide-react";
 
 const ChatNotSelectedPage = () => {
   const { toggleUserSearch } = useChat();
+  const { roomsLoading } = useRooms();
+  const { userLoading } = useUser();
+  if (roomsLoading || userLoading) {
+    return (
+      <div className="w-full h-full flex items-center justify-center">
+        loading...
+      </div>
+    );
+  }
   return (
     <div className="flex-1 flex flex-col items-center justify-center p-6 bg-background">
       <div className="text-center max-w-md animate-in-up">

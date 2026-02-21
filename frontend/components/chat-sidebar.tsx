@@ -11,7 +11,7 @@ export function ChatSidebar() {
   const { rooms, roomsLoading } = useRooms();
 
   if (roomsLoading) {
-    return <div>Loading...</div>;
+    return null;
   }
 
   return (
