@@ -7,4 +7,8 @@ export const usersApi = {
       `/users/search?q=${encodeURIComponent(query)}`,
     );
   },
+
+  async getMe() {
+    return apiClient.get<User>("/users/me");
+  },
 };

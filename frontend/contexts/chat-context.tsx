@@ -6,7 +6,6 @@ import { Message } from "@/lib/types/message";
 import { createChatSocket } from "@/lib/ws";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useRooms } from "./room-context";
-import { RoomPreview } from "@/lib/types/room";
 
 type ChatContextType = {
   messages: any[];
@@ -65,7 +64,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         wsRef.current = null;
       }
     };
-  }, [activeRoom]);
+  }, [activeRoom, updateRoom]);
 
   const sendMessage = (content: any) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
