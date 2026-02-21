@@ -81,7 +81,6 @@ export function UserSearchDialog({
       setError(null);
 
       const res = await roomsApi.createDirect(user.id);
-      console.log("room creation res: ", res);
       addNewRoom(res.room);
 
       // Navigate to chat room

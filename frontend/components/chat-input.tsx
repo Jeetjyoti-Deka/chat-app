@@ -37,7 +37,8 @@ export function ChatInput({ onSendMessage, disabled = false }: ChatInputProps) {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault(); // 🚀 Prevent newline
       sendMessage();
     }
   };

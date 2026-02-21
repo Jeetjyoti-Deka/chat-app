@@ -14,10 +14,6 @@ export default function ConversationItem({ room }: { room: RoomPreview }) {
   const { activeRoom } = useRooms();
   const { currentUser } = useUser();
 
-  console.log("room: ", room);
-  console.log("current user: ", currentUser);
-  console.log(room.lastMessage?.senderId === currentUser?.id);
-
   const onSelectRoom = () => {
     router.push(`/chat/${room.roomId}`);
   };
