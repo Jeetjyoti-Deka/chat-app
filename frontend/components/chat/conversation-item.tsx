@@ -1,6 +1,7 @@
 "use client";
 
 import { useRooms } from "@/contexts/room-context";
+import { useUser } from "@/contexts/user-context";
 import type { RoomPreview } from "@/lib/types/room";
 import { formatMessageTime } from "@/lib/utils";
 import { X } from "lucide-react";
@@ -10,8 +11,12 @@ import { useState } from "react";
 export default function ConversationItem({ room }: { room: RoomPreview }) {
   const router = useRouter();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  // const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const { activeRoom } = useRooms();
+  const { currentUser } = useUser();
+
+  console.log("room: ", room);
+  console.log("current user: ", currentUser);
+  console.log(room.lastMessage?.senderId === currentUser?.id);
 
   const onSelectRoom = () => {
     router.push(`/chat/${room.roomId}`);
@@ -28,7 +33,7 @@ export default function ConversationItem({ room }: { room: RoomPreview }) {
       <button
         onClick={() => onSelectRoom()}
         className={`w-full text-left px-4 py-3 rounded-lg transition-all duration-200 flex-1 ${
-          activeRoom === room.roomId
+          activeRoom?.roomId === room.roomId
             ? "bg-primary text-primary-foreground group-hover:bg-primary/70"
             : "text-foreground hover:bg-muted"
         }`}
@@ -39,19 +44,20 @@ export default function ConversationItem({ room }: { room: RoomPreview }) {
         {room.lastMessage && (
           <div
             className={`text-xs truncate mt-1 ${
-              activeRoom === room.roomId
+              activeRoom?.roomId === room.roomId
                 ? "text-primary-foreground/70"
                 : "text-muted-foreground"
             }`}
           >
             {/* TODO: add a 'you' if the last message was from the current user */}
+            {room.lastMessage.senderId === currentUser?.id && "you: "}
             {room.lastMessage.payload.text}
           </div>
         )}
         {room.lastMessage?.timestamp && (
           <div
             className={`text-xs mt-1 ${
-              activeRoom === room.roomId
+              activeRoom?.roomId === room.roomId
                 ? "text-primary-foreground/50"
                 : "text-muted-foreground"
             }`}

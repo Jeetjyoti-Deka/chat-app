@@ -43,15 +43,7 @@ export default function ChatPage({ params }: ChatPageProps) {
           className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-thin scrollbar-thumb-primary/20 scrollbar-track-transparent"
         >
           {messages.map((message) => (
-            <Message
-              key={message.id}
-              id={message.id}
-              roomId={message.roomId}
-              senderId={message.senderId}
-              type={message.type}
-              payload={message.payload}
-              timestamp={message.timestamp}
-            />
+            <Message key={message.id} message={message} />
           ))}
 
           {isLoading && (
