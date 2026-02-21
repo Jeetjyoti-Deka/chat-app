@@ -1,5 +1,3 @@
-import { redirect } from "next/navigation";
-
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -14,8 +12,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     credentials: "include",
   });
 
-  if (res.status == 401) {
-    redirect("/");
+  if (res.status === 401) {
+    window.dispatchEvent(new Event("unauthorized"));
+    throw new Error("unauthorized");
   }
 
   if (!res.ok) {
