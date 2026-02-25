@@ -47,7 +47,7 @@ export function RoomsProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await roomsApi.list();
 
-      setRooms(data.rooms);
+      setRooms(data.rooms || []);
     } catch (err) {
       console.error(err);
     } finally {

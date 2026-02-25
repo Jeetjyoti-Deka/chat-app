@@ -4,37 +4,46 @@ import { useState } from "react";
 import Link from "next/link";
 import { Eye, EyeOff, ArrowRight } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { authApi } from "@/lib/api/auth";
+import { Button } from "@/components/ui/button";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [username, setUsername] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
+  const [isSignup, setIsSignup] = useState(false);
 
   const handleSubmit = async (e: React.SubmitEvent) => {
     e.preventDefault();
     setIsLoading(true);
+    try {
+      if (!isSignup) {
+        const data = await authApi.login(email, password);
 
-    const res = await fetch("http://localhost:8080/login", {
-      method: "POST",
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ email, password }),
-    });
+        if ("message" in data && data.message == "login successful") {
+          router.push("/chat");
+        }
+      } else {
+        await authApi.signup(email, username, password);
+        setPassword("");
+        setEmail("");
+        setUsername("");
 
-    if (!res.ok) {
-      alert("Invalid Credentials");
+        alert("sign up success, login to continue");
+        setIsSignup(false);
+      }
+    } catch (e: unknown) {
+      if (e instanceof Error) {
+        alert(e.message);
+      } else {
+        alert("Something went wrong");
+      }
+    } finally {
       setIsLoading(false);
     }
-
-    const data = await res.json();
-    if ("message" in data && data.message == "login successful") {
-      router.push("/chat");
-    }
-    setIsLoading(false);
   };
 
   return (
@@ -66,16 +75,32 @@ export default function LoginPage() {
           {/* Header */}
           <div className="space-y-2">
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground">
-              Welcome back
+              {isSignup ? "Create account" : "Welcome back"}
             </h2>
             <p className="text-muted-foreground">
-              Don&apos;t have an account?{" "}
-              <Link
-                href="/signup"
-                className="text-primary hover:underline font-medium"
-              >
-                Sign up
-              </Link>
+              {isSignup ? (
+                <span>
+                  Already have an account?{" "}
+                  <Button
+                    variant="link"
+                    onClick={() => setIsSignup(false)}
+                    className="text-primary hover:underline font-medium pl-0"
+                  >
+                    Login
+                  </Button>
+                </span>
+              ) : (
+                <span>
+                  Don&apos;t have an account?{" "}
+                  <Button
+                    variant="link"
+                    onClick={() => setIsSignup(true)}
+                    className="text-primary hover:underline font-medium pl-0"
+                  >
+                    Sign up
+                  </Button>
+                </span>
+              )}
             </p>
           </div>
 
@@ -99,6 +124,25 @@ export default function LoginPage() {
                 className="w-full px-4 py-3 rounded-lg bg-card border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all duration-200"
               />
             </div>
+            {isSignup && (
+              <div className="space-y-2 animate-in-up">
+                <label
+                  htmlFor="username"
+                  className="text-sm font-medium text-foreground"
+                >
+                  Username
+                </label>
+                <input
+                  id="username"
+                  type="text"
+                  placeholder="Choose your username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  required
+                  className="w-full px-4 py-3 rounded-lg bg-card border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all duration-200"
+                />
+              </div>
+            )}
 
             {/* Password Input */}
             <div className="space-y-2">
@@ -109,12 +153,15 @@ export default function LoginPage() {
                 >
                   Password
                 </label>
-                <Link
-                  href="/forgot-password"
-                  className="text-xs text-primary hover:underline"
-                >
-                  Forgot password?
-                </Link>
+
+                {!isSignup && (
+                  <Link
+                    href="/forgot-password"
+                    className="text-xs text-primary hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                )}
               </div>
               <div className="relative">
                 <input

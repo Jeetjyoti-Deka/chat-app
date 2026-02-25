@@ -18,11 +18,26 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
 
   if (!res.ok) {
+    const contentType = res.headers.get("content-type");
+
+    if (contentType?.includes("application/json")) {
+      const errorData = await res.json();
+      throw new Error(
+        errorData.error || "Something went wrong. Please try again later.",
+      );
+    }
+
     const text = await res.text();
-    throw new Error(text || "Request failed");
+    throw new Error(text || "Something went wrong. Please try again later.");
   }
 
-  return res.json();
+  const contentType = res.headers.get("content-type");
+
+  if (contentType?.includes("application/json")) {
+    return res.json();
+  }
+
+  return {} as T; // no body case (201, 204 etc)
 }
 
 export const apiClient = {

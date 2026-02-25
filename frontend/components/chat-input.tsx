@@ -63,7 +63,7 @@ export function ChatInput({ disabled = false }: ChatInputProps) {
           setMessage(e.target.value);
         }}
         onKeyDown={handleKeyDown}
-        placeholder="Type a message... (Ctrl+Enter to send)"
+        placeholder="Type a message... (Enter to send)"
         disabled={disabled}
         className="flex-1 px-4 py-3 rounded-2xl bg-input text-foreground placeholder-muted-foreground resize-none focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all duration-200 disabled:opacity-50 min-h-12 max-h-32 font-sans text-sm"
       />

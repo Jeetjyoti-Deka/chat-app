@@ -1,7 +1,7 @@
 import { apiClient } from "./client";
 
 type LoginResponse = {
-  token: string;
+  message: string;
 };
 
 export const authApi = {
