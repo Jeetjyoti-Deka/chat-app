@@ -20,8 +20,8 @@ export function createChatSocket(
     }
   };
 
-  ws.onclose = () => {
-    console.log("WebSocket closed");
+  ws.onclose = (e) => {
+    console.log("WebSocket closed: ", e);
   };
 
   ws.onerror = (err) => {

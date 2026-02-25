@@ -2,18 +2,25 @@
 
 import React from "react";
 
-import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
+import { useChat } from "@/contexts/chat-context";
 import { Send } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 interface ChatInputProps {
-  onSendMessage: (message: string) => void;
   disabled?: boolean;
 }
 
-export function ChatInput({ onSendMessage, disabled = false }: ChatInputProps) {
+export function ChatInput({ disabled = false }: ChatInputProps) {
   const [message, setMessage] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const { sendTypingMessage, sendMessage } = useChat();
+
+  useEffect(() => {
+    return () => {
+      sendTypingMessage.cancel(); // cleanup on unmount
+    };
+  }, [sendTypingMessage]);
 
   useEffect(() => {
     if (textareaRef.current) {
@@ -23,23 +30,23 @@ export function ChatInput({ onSendMessage, disabled = false }: ChatInputProps) {
     }
   }, [message]);
 
-  const sendMessage = () => {
+  const onSendMessage = () => {
     if (!message.trim() || disabled) return;
 
-    onSendMessage(message.trim());
+    sendMessage("chat", { text: message.trim() });
     setMessage("");
     textareaRef.current?.style.setProperty("height", "auto");
   };
 
   const handleSubmit = (e: React.SubmitEvent) => {
     e.preventDefault();
-    sendMessage();
+    onSendMessage();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault(); // 🚀 Prevent newline
-      sendMessage();
+      onSendMessage();
     }
   };
 
@@ -51,7 +58,10 @@ export function ChatInput({ onSendMessage, disabled = false }: ChatInputProps) {
       <textarea
         ref={textareaRef}
         value={message}
-        onChange={(e) => setMessage(e.target.value)}
+        onChange={(e) => {
+          sendTypingMessage();
+          setMessage(e.target.value);
+        }}
         onKeyDown={handleKeyDown}
         placeholder="Type a message... (Ctrl+Enter to send)"
         disabled={disabled}

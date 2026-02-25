@@ -2,26 +2,46 @@
 "use client";
 
 import { roomsApi } from "@/lib/api/rooms";
-import { Message } from "@/lib/types/message";
+import { Message, MessageType } from "@/lib/types/message";
 import { createChatSocket } from "@/lib/ws";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { DebouncedFuncLeading } from "lodash";
+import throttle from "lodash/throttle";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useRooms } from "./room-context";
+import { useUser } from "./user-context";
 
 type ChatContextType = {
   messages: any[];
-  sendMessage: (msg: any) => void;
+  sendMessage: (
+    type: MessageType,
+    payload: { text: string } | { isTyping: boolean },
+  ) => void;
   showUserSearch: boolean;
   toggleUserSearch: (val: boolean) => void;
   chatLoading: boolean;
+  sendTypingMessage: DebouncedFuncLeading<() => void>;
+  typingUsers: Record<string, boolean>;
 };
 
 const ChatContext = createContext<ChatContextType | null>(null);
 
 export function ChatProvider({ children }: { children: React.ReactNode }) {
-  const { activeRoom, updateRoom } = useRooms();
+  const { activeRoomId, updateRoom } = useRooms();
   const [chatLoading, setChatLoading] = useState(true);
+  const { currentUser } = useUser();
+
+  const [typingUsers, setTypingUsers] = useState<Record<string, boolean>>({});
 
   const [messages, setMessages] = useState<Message[]>([]);
+
   const wsRef = useRef<WebSocket | null>(null);
 
   const [showUserSearch, setShowUserSearch] = useState(false);
@@ -30,12 +50,33 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     setShowUserSearch(val);
   };
 
+  const triggerTypingIndicator = useCallback((userId: string) => {
+    if (!userId) return;
+    setTypingUsers((prev) => ({ ...prev, [userId]: true }));
+
+    setTimeout(() => {
+      setTypingUsers((prev) => {
+        const updated = { ...prev };
+        delete updated[userId];
+        return updated;
+      });
+    }, 3000);
+  }, []);
+
+  const clearTypingIndicator = useCallback((userId: string) => {
+    setTypingUsers((prev) => {
+      const updated = { ...prev };
+      delete updated[userId];
+      return updated;
+    });
+  }, []);
+
   useEffect(() => {
-    if (!activeRoom) return;
+    if (!activeRoomId) return;
 
     const getRoomMessages = async () => {
       try {
-        const res = await roomsApi.getRoomMessages(activeRoom.roomId);
+        const res = await roomsApi.getRoomMessages(activeRoomId);
         setMessages(res.messages);
       } catch (e) {
         console.error(e);
@@ -50,9 +91,17 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       wsRef.current = null;
     }
 
-    const ws = createChatSocket(activeRoom.roomId, (data) => {
-      updateRoom(activeRoom.roomId, data);
-      setMessages((prev) => [...prev, data]);
+    const ws = createChatSocket(activeRoomId, (data) => {
+      if (data.type === "type") {
+        triggerTypingIndicator(data.senderId);
+        return;
+      }
+
+      if (data.type === "chat") {
+        clearTypingIndicator(data.senderId);
+        updateRoom(activeRoomId, data);
+        setMessages((prev) => [...prev, data]);
+      }
     });
 
     wsRef.current = ws;
@@ -66,20 +115,36 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         wsRef.current = null;
       }
     };
-  }, [activeRoom, updateRoom]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRoomId]);
 
-  const sendMessage = (content: any) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
+  const sendMessage = useCallback(
+    (type: MessageType, payload: { text: string } | { isTyping: boolean }) => {
+      if (wsRef.current?.readyState !== WebSocket.OPEN) return;
+
       wsRef.current.send(
         JSON.stringify({
-          type: "chat",
-          senderId: "13407561-c24a-4625-93fe-aaf76e391fb5",
-          payload: { text: content },
-          timestamp: new Date(),
+          type,
+          senderId: currentUser?.id,
+          timestamp: new Date().toISOString(),
+          payload,
         }),
       );
-    }
-  };
+    },
+    [currentUser?.id],
+  );
+
+  const sendTypingMessage = useMemo(
+    () =>
+      throttle(
+        () => {
+          sendMessage("type", { isTyping: true });
+        },
+        3000,
+        { leading: true, trailing: false },
+      ),
+    [sendMessage],
+  );
 
   return (
     <ChatContext.Provider
@@ -89,6 +154,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         showUserSearch,
         toggleUserSearch,
         chatLoading,
+        sendTypingMessage,
+        typingUsers,
       }}
     >
       {children}

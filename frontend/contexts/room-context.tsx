@@ -12,6 +12,7 @@ type RoomContextType = {
   addNewRoom: (room: RoomPreview) => void;
   activeRoom: RoomPreview | undefined;
   updateRoom: (roomId: string, lastMessage: Message) => void;
+  activeRoomId: string | undefined;
 };
 
 const RoomContext = createContext<RoomContextType | null>(null);
@@ -66,6 +67,7 @@ export function RoomsProvider({ children }: { children: React.ReactNode }) {
         addNewRoom,
         activeRoom,
         updateRoom,
+        activeRoomId,
       }}
     >
       {children}
