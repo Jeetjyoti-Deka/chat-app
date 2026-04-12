@@ -5,10 +5,25 @@ import { Plus } from "lucide-react";
 import { useChat } from "@/contexts/chat-context";
 import { useRooms } from "@/contexts/room-context";
 import ConversationItem from "./chat/conversation-item";
+import { Button } from "./ui/button";
+import { useCallback } from "react";
+import { authApi } from "@/lib/api/auth";
+import { useRouter } from "next/navigation";
 
 export function ChatSidebar() {
   const { toggleUserSearch } = useChat();
   const { rooms, roomsLoading } = useRooms();
+  const router = useRouter();
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await authApi.logout();
+    } catch (e) {
+      // log error to grafana
+    } finally {
+      router.push("/");
+    }
+  }, []);
 
   if (roomsLoading) {
     return null;
@@ -44,7 +59,9 @@ export function ChatSidebar() {
 
       {/* Footer */}
       <div className="border-t border-border p-3 text-xs text-muted-foreground text-center">
-        Minimalist Chat
+        <Button variant="ghost" onClick={handleLogout}>
+          logout
+        </Button>
       </div>
     </div>
   );

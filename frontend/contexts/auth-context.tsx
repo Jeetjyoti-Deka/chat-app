@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useEffect } from "react";
 import { useRouter } from "next/navigation";
 
 const AuthContext = createContext(null);
