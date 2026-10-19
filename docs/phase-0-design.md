@@ -1,6 +1,6 @@
 # Phase 0: Contract and data model
 
-Status: **draft, 2026-10-19**. Decisions marked ⚠️ are my calls and need Jeet's sign-off (see the end of this doc).
+Status: **agreed, 2026-10-19**. All ⚠️ decisions in §8 were confirmed as written.
 
 This phase decides how messages are identified and ordered, the Postgres schema, and the HTTP + WebSocket contract between frontend and backend. No code is written in this phase. Phases 1–3 build on it, so the message ID decision comes first.
 

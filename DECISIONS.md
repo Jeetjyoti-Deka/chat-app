@@ -64,5 +64,7 @@ Small first version to ship: **Phase 1 deployed on AWS** (Phase 5's infrastructu
 - [x] Planning done, repo created, frontend moved.
 - [x] Root git repo created, frontend history folded in (2026-10-19).
 - [x] Message IDs decided: per-room gap-free `seq`, assigned under the room row lock in the insert transaction (option B). See `docs/phase-0-design.md` §1.
-- [ ] **Next: Jeet reviews `docs/phase-0-design.md` and resolves the ⚠️ items in §8** (one socket per user, `last_seen_at` in Postgres, sessions in Postgres, argon2id, limits).
-- [ ] Then: Phase 1 design doc (hub design is Jeet's).
+- [x] Phase 0 design doc agreed; all §8 items confirmed as written (2026-10-19).
+- [x] Phase 1 started. Jeet owns all HTTP handlers, queries, the send transaction and the hub; Claude scaffolded the module (`net/http` mux, pgx, sqlc, golang-migrate, slog, compose). See `docs/phase-1-design.md`.
+- [ ] **Next: Jeet answers `docs/phase-1-design.md` §2 (HTTP) questions, then writes `queries/` + auth.** Postgres runs via `make db-up` once Docker Desktop's WSL integration is on.
+- [ ] Then: §3 hub design → hub code → §4 proof tests.
