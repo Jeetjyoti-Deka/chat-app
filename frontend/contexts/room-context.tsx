@@ -1,7 +1,7 @@
 "use client";
 
 import { roomsApi } from "@/lib/api/rooms";
-import { Message } from "@/lib/types/message";
+import { PresenceMessage, TextMessage } from "@/lib/types/message";
 import { RoomPreview } from "@/lib/types/room";
 import { useParams } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
@@ -11,7 +11,8 @@ type RoomContextType = {
   roomsLoading: boolean;
   addNewRoom: (room: RoomPreview) => void;
   activeRoom: RoomPreview | undefined;
-  updateRoom: (roomId: string, lastMessage: Message) => void;
+  updateRoom: (roomId: string, lastMessage: TextMessage) => void;
+  updatePresence: (roomId: string, presenceMessage: PresenceMessage) => void;
   activeRoomId: string | undefined;
 };
 
@@ -23,6 +24,8 @@ export function RoomsProvider({ children }: { children: React.ReactNode }) {
   const [rooms, setRooms] = useState<RoomPreview[]>([]);
   const [roomsLoading, setRoomsLoading] = useState(true);
 
+  console.log("rooms: ", rooms);
+
   const activeRoom = useMemo(() => {
     return rooms.find((r) => r.roomId === activeRoomId);
   }, [rooms, activeRoomId]);
@@ -31,7 +34,7 @@ export function RoomsProvider({ children }: { children: React.ReactNode }) {
     setRooms((prev) => [room, ...prev]);
   };
 
-  const updateRoom = (roomId: string, lastMessage: Message) => {
+  const updateRoom = (roomId: string, lastMessage: TextMessage) => {
     setRooms((prev) =>
       prev.map((r) => {
         if (r.roomId == roomId) {
@@ -39,6 +42,27 @@ export function RoomsProvider({ children }: { children: React.ReactNode }) {
         } else {
           return r;
         }
+      }),
+    );
+  };
+
+  const updatePresence = (roomId: string, presenceMessage: PresenceMessage) => {
+    console.log("presence message: ", presenceMessage);
+    setRooms((prev) =>
+      prev.map((room) => {
+        if (
+          room.roomId === roomId &&
+          room.otherUser.id === presenceMessage.senderId
+        ) {
+          return {
+            ...room,
+            otherUser: {
+              ...room.otherUser,
+              isOnline: presenceMessage.payload.isOnline,
+            },
+          };
+        }
+        return room;
       }),
     );
   };
@@ -67,6 +91,7 @@ export function RoomsProvider({ children }: { children: React.ReactNode }) {
         addNewRoom,
         activeRoom,
         updateRoom,
+        updatePresence,
         activeRoomId,
       }}
     >

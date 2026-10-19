@@ -1,4 +1,4 @@
-import type { Message } from "./message";
+import type { Message, TextMessage } from "./message";
 import type { User } from "./user";
 
 export type Room = {
@@ -11,7 +11,7 @@ export type RoomPreview = {
 
   otherUser: User;
 
-  lastMessage: Message | null;
+  lastMessage: TextMessage | null;
 
   unreadCount: number;
 };

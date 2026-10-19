@@ -45,7 +45,6 @@ export default function ConversationItem({ room }: { room: RoomPreview }) {
                 : "text-muted-foreground"
             }`}
           >
-            {/* TODO: add a 'you' if the last message was from the current user */}
             {room.lastMessage.senderId === currentUser?.id && "you: "}
             {room.lastMessage.payload.text}
           </div>
@@ -61,6 +60,13 @@ export default function ConversationItem({ room }: { room: RoomPreview }) {
             {formatMessageTime(room.lastMessage?.timestamp)}
           </div>
         )}
+        <div>
+          {room.otherUser.isOnline ? (
+            <span className="text-green-300">Online</span>
+          ) : (
+            <span className="text-gray-400">Offline</span>
+          )}
+        </div>
       </button>
       {hoveredId === room.roomId && (
         <button

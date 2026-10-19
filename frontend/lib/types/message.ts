@@ -7,6 +7,13 @@ export type TextMessagePayload = {
   };
 };
 
+export type PresenceMessagePayload = {
+  type: "presence_update";
+  payload: {
+    isOnline: boolean;
+  };
+};
+
 export type TypingMessagePayload = {
   type: "type";
   payload: {
@@ -21,4 +28,8 @@ export type Message = {
   roomId: string;
   senderId: string;
   timestamp: string;
-} & MessagePayload;
+};
+
+export type TextMessage = Message & TextMessagePayload;
+export type TypingMessage = Message & TypingMessagePayload;
+export type PresenceMessage = Message & PresenceMessagePayload;

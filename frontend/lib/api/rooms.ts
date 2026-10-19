@@ -1,4 +1,4 @@
-import { Message } from "../types/message";
+import { TextMessage } from "../types/message";
 import type { RoomPreview } from "../types/room";
 import { apiClient } from "./client";
 
@@ -13,7 +13,7 @@ export const roomsApi = {
 
   async getRoomMessages(roomId: string) {
     return apiClient.get<{
-      messages: Message[];
+      messages: TextMessage[];
       limit: number;
       offset: number;
     }>(`/rooms/${roomId}/messages`);

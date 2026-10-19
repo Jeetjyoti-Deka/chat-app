@@ -34,7 +34,7 @@ type ChatContextType = {
 const ChatContext = createContext<ChatContextType | null>(null);
 
 export function ChatProvider({ children }: { children: React.ReactNode }) {
-  const { activeRoomId, updateRoom } = useRooms();
+  const { activeRoomId, updateRoom, updatePresence } = useRooms();
   const [chatLoading, setChatLoading] = useState(true);
   const { currentUser } = useUser();
 
@@ -101,6 +101,11 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         clearTypingIndicator(data.senderId);
         updateRoom(activeRoomId, data);
         setMessages((prev) => [...prev, data]);
+      }
+
+      if (data.type === "presence_update") {
+        console.log("presence data: ", data);
+        updatePresence(activeRoomId, data);
       }
     });
 

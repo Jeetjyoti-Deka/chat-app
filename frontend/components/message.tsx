@@ -1,11 +1,11 @@
 "use client";
 
 import { useUser } from "@/contexts/user-context";
-import { Message as MessageType } from "@/lib/types/message";
+import { TextMessage } from "@/lib/types/message";
 import { cn, formatMessageTime } from "@/lib/utils";
 
 interface MessageProps {
-  message: MessageType;
+  message: TextMessage;
 }
 
 export function Message({ message }: MessageProps) {
