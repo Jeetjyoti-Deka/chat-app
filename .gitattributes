@@ -1,0 +1,6 @@
+# Normalize to LF in the repo and the working tree (the frontend came from Windows with CRLF noise).
+* text=auto eol=lf
+
+*.ico binary
+*.png binary
+*.jpg binary

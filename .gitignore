@@ -1,0 +1,21 @@
+# env / secrets
+.env
+.env.*
+!.env.example
+
+# go
+backend/bin/
+*.test
+*.out
+coverage.*
+
+# terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# editors / os
+.idea/
+.vscode/
+.DS_Store

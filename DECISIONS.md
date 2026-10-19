@@ -1,0 +1,68 @@
+# Decisions (from planning session, 2026-10-18)
+
+Working notes, not polished docs. Each phase's design doc will eventually supersede the relevant section here.
+
+## Why this project exists
+
+- Second deep project alongside `go-rate-limiter` (which is already public and is the current flagship). This one is not a replacement for it.
+- A plain chat app is a saturated portfolio project. It is only worth building with depth on the hard parts: multi-instance fan-out, delivery/ordering guarantees, presence, slow clients, measured load numbers, and a real AWS deployment.
+- It is also the vehicle for learning AWS (the `order-management-service-aws` project is parked, to be finished later).
+- Target audience: interviewers at Go-first infra/platform companies who will ask "walk me through this for 45 minutes".
+
+## How we work
+
+- **The goal is understanding, not just a working app.** Every decision must have a "what / why / how" Jeet can explain without notes.
+- **Each phase starts with a short design doc**: problem, 2–3 options, choice, trade-offs. Nothing gets built until the choice can be explained.
+- **Jeet writes the core code**: WebSocket hub, cross-instance fan-out, message sequencing, and any other logic that is the point of the project. Claude explains, answers questions and reviews; it does not write these parts.
+- **Claude may write boilerplate** (migrations, Terraform, CI config, wiring), and walks Jeet through it.
+- **Every phase ends with proof**: a test, a benchmark number, or a working deployment, plus a README section.
+- **Avoid the stall pattern**: several past projects stopped halfway. Ship the small first version (Phase 1 deployed on AWS) publicly before starting the harder phases.
+
+## Repo layout
+
+- Single git repo at the root (monorepo). The frontend's original history (25 commits, plus the previously uncommitted presence/type edits as a 26th) was rewritten under `frontend/` and is the root of this repo's history. `.gitattributes` forces LF.
+- `frontend/` — Next.js app (moved from `C:\Users\jeetj\Desktop\chat_app_frontend\next-app`). Run `pnpm install`, since `node_modules` was not copied.
+- `docs/` — one design doc per phase (`phase-N-design.md`).
+- `backend/` — empty. Go. Rewritten from scratch; the original backend (`~/go_projects/chat_app` in an old WSL distro) is lost.
+- The backend does the real work. **The frontend contract may be changed whenever the backend design needs it.**
+
+## Current frontend contract (as found, before changes)
+
+- Auth: `POST /signup {email, username, password}`, `POST /login {email, password}`, `POST /logout`. Cookie session (`credentials: "include"`). A 401 triggers a global `unauthorized` event.
+- Errors: JSON `{error: string}`.
+- Users: `GET /users/me` returns a `User`; `GET /users/search?q=` returns `{users}`. `User = {id, username, email?, isOnline, lastSeen?}`.
+- Rooms: `GET /rooms` returns `{rooms: RoomPreview[]}`, where `RoomPreview = {roomId, otherUser, lastMessage|null, unreadCount}`. `POST /rooms/direct {userId}` returns `{room}`. Only one-to-one rooms exist.
+- History: `GET /rooms/{id}/messages` returns `{messages, limit, offset}`. `lib/api/messages.ts` is a dead duplicate of this.
+- WebSocket: `ws://localhost:8080/ws?room=<id>` (hard-coded). One socket per active room.
+  - Client sends `{type: "chat"|"type", senderId, timestamp, payload}`.
+  - Server sends `chat` (`payload.text`), `type` (typing), and `presence_update` (`payload.isOnline`, keyed by `senderId`).
+- API base: `NEXT_PUBLIC_API_URL`, default `http://localhost:8080`.
+
+## Problems found in the contract (to fix)
+
+1. **The client sends `senderId` and `timestamp`.** The server must take the sender from the session and set the time itself, never trusting the client's values.
+2. **History fetch races the WebSocket connection**, so a message arriving in between can be duplicated or lost. Fix: per-room message IDs that always increase, plus "give me everything after N".
+3. **No reconnect logic**, so a dropped connection silently stops messages. Fixed by the same catch-up mechanism.
+4. **Offset paging is wrong for chat**, because new messages shift the offsets. Page by message ID instead.
+5. **Hard-coded `ws://localhost`.** It needs to be configurable and use `wss://` behind the AWS load balancer. Cookie auth on the WebSocket handshake also brings up CORS/Origin checks and cookie `SameSite` settings.
+6. **Typing and presence events are temporary.** Keep them in Redis or memory and never write them to Postgres. The design doc must explain why.
+
+## Phases
+
+0. **Contract and data model**: Postgres schema, event formats, decision log. *Start with how message IDs work, because Phases 2 and 3 depend on it.*
+1. **Version 1 on a single server**: auth, rooms, history, a WebSocket hub with read and write goroutines per connection. Fixes problems 1, 2 and 4.
+2. **Delivery guarantees**: per-room message IDs, catch-up after reconnect, handling duplicate sends from the client (idempotency).
+3. **Multiple servers**: fan-out through Redis pub/sub; presence and typing in Redis.
+4. **Load testing**: concurrent connections (target around 10k), latency percentiles (p50/p99), memory per connection, what breaks first.
+5. **AWS**: Terraform, ECS behind a load balancer configured for WebSockets, ElastiCache, RDS, CI/CD, monthly cost written in the README.
+6. **Hardening**: per-user rate limiting using `go-rate-limiter`, slow-client handling and backpressure, graceful shutdown.
+
+Small first version to ship: **Phase 1 deployed on AWS** (Phase 5's infrastructure, kept minimal).
+
+## Status
+
+- [x] Planning done, repo created, frontend moved.
+- [x] Root git repo created, frontend history folded in (2026-10-19).
+- [x] Message IDs decided: per-room gap-free `seq`, assigned under the room row lock in the insert transaction (option B). See `docs/phase-0-design.md` §1.
+- [ ] **Next: Jeet reviews `docs/phase-0-design.md` and resolves the ⚠️ items in §8** (one socket per user, `last_seen_at` in Postgres, sessions in Postgres, argon2id, limits).
+- [ ] Then: Phase 1 design doc (hub design is Jeet's).
