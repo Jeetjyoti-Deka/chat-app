@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/config"
+	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/handler"
+	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/store"
 )
 
 func main() {
@@ -42,11 +44,18 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
+	repo := store.New(pool)
+	hnd := handler.New(repo, log, pool, &cfg)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 	// TODO(jeet): register auth, users, rooms, messages and /ws handlers here.
+	mux.Handle("GET /rooms", hnd.AuthMiddleware(http.HandlerFunc(hnd.GetRooms)))
+	mux.HandleFunc("POST /login", hnd.Login)
+	mux.HandleFunc("POST /signup", hnd.Signup)
+	mux.Handle("DELETE /logout", hnd.AuthMiddleware(http.HandlerFunc(hnd.Logout)))
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
