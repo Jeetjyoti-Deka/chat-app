@@ -13,6 +13,42 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createRoom = `-- name: CreateRoom :one
+INSERT INTO rooms (direct_lo, direct_hi)
+VALUES (LEAST($1::uuid, $2::uuid), GREATEST($1::uuid, $2::uuid))
+ON CONFLICT (direct_lo, direct_hi)
+DO UPDATE SET direct_lo = EXCLUDED.direct_lo
+RETURNING id
+`
+
+type CreateRoomParams struct {
+	Column1 uuid.UUID
+	Column2 uuid.UUID
+}
+
+func (q *Queries) CreateRoom(ctx context.Context, arg CreateRoomParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createRoom, arg.Column1, arg.Column2)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const createRoomMember = `-- name: CreateRoomMember :exec
+INSERT INTO room_members (room_id, user_id)
+VALUES ($1, $2)
+ON CONFLICT (room_id, user_id) DO NOTHING
+`
+
+type CreateRoomMemberParams struct {
+	RoomID uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) CreateRoomMember(ctx context.Context, arg CreateRoomMemberParams) error {
+	_, err := q.db.Exec(ctx, createRoomMember, arg.RoomID, arg.UserID)
+	return err
+}
+
 const getRooms = `-- name: GetRooms :many
 SELECT
     rooms.id,

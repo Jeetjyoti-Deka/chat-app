@@ -32,3 +32,15 @@ ORDER BY
     COALESCE(messages.created_at, rooms.created_at) DESC,
     rooms.id ASC;
 
+
+-- name: CreateRoom :one
+INSERT INTO rooms (direct_lo, direct_hi)
+VALUES (LEAST($1::uuid, $2::uuid), GREATEST($1::uuid, $2::uuid))
+ON CONFLICT (direct_lo, direct_hi)
+DO UPDATE SET direct_lo = EXCLUDED.direct_lo
+RETURNING id;
+
+-- name: CreateRoomMember :exec
+INSERT INTO room_members (room_id, user_id)
+VALUES ($1, $2)
+ON CONFLICT (room_id, user_id) DO NOTHING;

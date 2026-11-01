@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/config"
+	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/realtime"
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/store"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -22,10 +23,11 @@ type Handler struct {
 	logger *slog.Logger
 	pool   *pgxpool.Pool
 	cfg    *config.Config
+	hub    *realtime.Hub
 }
 
-func New(repo *store.Queries, logger *slog.Logger, pool *pgxpool.Pool, cfg *config.Config) *Handler {
-	return &Handler{repo: repo, logger: logger, pool: pool, cfg: cfg}
+func New(repo *store.Queries, logger *slog.Logger, pool *pgxpool.Pool, cfg *config.Config, hub *realtime.Hub) *Handler {
+	return &Handler{repo: repo, logger: logger, pool: pool, cfg: cfg, hub: hub}
 }
 
 type contextKey string

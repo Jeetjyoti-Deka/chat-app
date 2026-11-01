@@ -14,6 +14,7 @@ import (
 
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/config"
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/handler"
+	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/realtime"
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/store"
 )
 
@@ -45,7 +46,8 @@ func run(log *slog.Logger) error {
 	}
 
 	repo := store.New(pool)
-	hnd := handler.New(repo, log, pool, &cfg)
+	hub := realtime.New()
+	hnd := handler.New(repo, log, pool, &cfg, hub)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -53,9 +55,11 @@ func run(log *slog.Logger) error {
 	})
 	// TODO(jeet): register auth, users, rooms, messages and /ws handlers here.
 	mux.Handle("GET /rooms", hnd.AuthMiddleware(http.HandlerFunc(hnd.GetRooms)))
+	mux.Handle("POST /room/{other_user_id}", hnd.AuthMiddleware(http.HandlerFunc(hnd.CreateRoom)))
 	mux.HandleFunc("POST /login", hnd.Login)
 	mux.HandleFunc("POST /signup", hnd.Signup)
 	mux.Handle("DELETE /logout", hnd.AuthMiddleware(http.HandlerFunc(hnd.Logout)))
+	mux.Handle("GET /ws", hnd.AuthMiddleware(http.HandlerFunc(hnd.UpgradeWS)))
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
