@@ -3,40 +3,55 @@ package realtime
 import (
 	"sync"
 
-	"github.com/coder/websocket"
 	"github.com/google/uuid"
 )
 
 type Hub struct {
 	mu      sync.RWMutex
-	Clients map[uuid.UUID]*websocket.Conn
+	Clients map[uuid.UUID]map[*Client]struct{}
 }
 
 func New() *Hub {
 	return &Hub{
-		Clients: map[uuid.UUID]*websocket.Conn{},
+		Clients: map[uuid.UUID]map[*Client]struct{}{},
 	}
 }
 
-func (h *Hub) AddClient(userID uuid.UUID, c *websocket.Conn) {
+func (h *Hub) AddClient(client *Client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	h.Clients[userID] = c
+	if _, ok := h.Clients[client.UserID]; !ok {
+		h.Clients[client.UserID] = map[*Client]struct{}{}
+	}
+
+	h.Clients[client.UserID][client] = struct{}{}
 }
 
-func (h *Hub) RemoveClient(userID uuid.UUID) {
+func (h *Hub) RemoveClient(client *Client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	h.Clients[userID].CloseNow()
+	delete(h.Clients[client.UserID], client)
 
-	h.Clients[userID] = nil
+	if len(h.Clients[client.UserID]) == 0 {
+		delete(h.Clients, client.UserID)
+	}
 }
 
-func (h *Hub) GetClient(userID uuid.UUID) *websocket.Conn {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+func (h *Hub) GetClients(userID uuid.UUID) []*Client {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 
-	return h.Clients[userID]
+	clientMp := h.Clients[userID]
+	if len(clientMp) == 0 {
+		return []*Client{}
+	}
+
+	clients := []*Client{}
+
+	for client := range clientMp {
+		clients = append(clients, client)
+	}
+	return clients
 }
