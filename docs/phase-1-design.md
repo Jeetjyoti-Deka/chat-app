@@ -61,7 +61,7 @@ Questions to answer here before writing the hub:
 
 ## 4. Proof
 
-- [ ] Integration test against real Postgres: concurrent sends to one room produce `seq` 1..N with no gaps or duplicates.
-- [ ] Test: resending the same `clientMsgId` returns the same `seq`, and `last_seq` does not move.
+- [x] Integration test against real Postgres: concurrent sends to one room produce `seq` 1..N with no gaps or duplicates.
+- [x] Test: resending the same `clientMsgId` returns the same `seq`, and `last_seq` does not move.
 - [ ] Test: disconnect, send messages from another client, reconnect with `after=lastSeq`, and get exactly the missed ones.
 - [ ] README section.

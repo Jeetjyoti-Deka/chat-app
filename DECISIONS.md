@@ -66,5 +66,7 @@ Small first version to ship: **Phase 1 deployed on AWS** (Phase 5's infrastructu
 - [x] Message IDs decided: per-room gap-free `seq`, assigned under the room row lock in the insert transaction (option B). See `docs/phase-0-design.md` §1.
 - [x] Phase 0 design doc agreed; all §8 items confirmed as written (2026-10-19).
 - [x] Phase 1 started. Jeet owns all HTTP handlers, queries, the send transaction and the hub; Claude scaffolded the module (`net/http` mux, pgx, sqlc, golang-migrate, slog, compose). See `docs/phase-1-design.md`.
-- [ ] **Next: Jeet answers `docs/phase-1-design.md` §2 (HTTP) questions, then writes `queries/` + auth.** Postgres runs via `make db-up` once Docker Desktop's WSL integration is on.
-- [ ] Then: §3 hub design → hub code → §4 proof tests.
+- [x] Auth routes, room creation, WebSocket upgrade; hub keyed by user with a set of connections per user (multi-tab).
+- [x] Send transaction: `internal/messaging` `Service.SaveMessage` (seq under room lock, idempotent on `clientMsgId`, `ErrNotMember`). Proven by `TestConcurrentSends` and `TestDuplicatedSend` against a separate `chat_test` DB (`make test-db`, `internal/testdb`) (2026-11-08).
+- [ ] **Next: wire sending into the WebSocket**: read pump decodes/validates `send`, calls `SaveMessage`, acks the sender, hub broadcasts `message` to all members' connections (`GetRoomMemberIDs` after commit). Then write pump / slow-client decision (§3).
+- [ ] Then: history endpoint (`before`/`after`), `POST /rooms/{id}/read` (`MarkRoomRead`), reconnect catch-up test (§4).
