@@ -1,4 +1,56 @@
 package realtime
 
-func (h *Hub) onMessageReceived() {
+import (
+	"encoding/json"
+	"time"
+)
+
+type MessageType string
+
+const (
+	SendMessageType  MessageType = "send"
+	AckMessageType   MessageType = "ack"
+	ErrorMessageType MessageType = "error"
+	MsgMessageType   MessageType = "message"
+)
+
+type InboundEnvelope struct {
+	Type    MessageType     `json:"type"`
+	Payload json.RawMessage `json:"payload"`
 }
+
+type OutboundEnvelope struct {
+	Type    MessageType `json:"type"`
+	Payload any         `json:"payload"`
+}
+
+type SendMessagePayload struct {
+	RoomID      string `json:"roomId"`
+	ClientMsgID string `json:"clientMsgId"`
+	Text        string `json:"text"`
+}
+
+type ChatMessage struct {
+	RoomID      string    `json:"roomId"`
+	Seq         int64     `json:"seq"`
+	SenderID    string    `json:"senderId"`
+	ClientMsgID string    `json:"clientMsgId"`
+	Text        string    `json:"text"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+type AckMessage struct {
+	ClientMsgID string    `json:"clientMsgId"`
+	RoomID      string    `json:"roomId"`
+	Seq         int64     `json:"seq"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+type ErrorMessage struct {
+	Code        string `json:"code"`
+	Message     string `json:"message"`
+	ClientMsgID string `json:"clientMsgId,omitempty"`
+}
+
+// func (h *Hub) onMessageReceived() {
+// }

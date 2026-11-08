@@ -28,7 +28,7 @@ func (h *Handler) UpgradeWS(w http.ResponseWriter, r *http.Request) {
 
 	h.hub.AddClient(client)
 	defer h.hub.RemoveClient(client)
-	
+
 	// read and write pump
 	client.ReadPump(r.Context())
 }

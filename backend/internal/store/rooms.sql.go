@@ -49,6 +49,31 @@ func (q *Queries) CreateRoomMember(ctx context.Context, arg CreateRoomMemberPara
 	return err
 }
 
+const getRoomMemberIDs = `-- name: GetRoomMemberIDs :many
+SELECT user_id from room_members
+WHERE room_id = $1
+`
+
+func (q *Queries) GetRoomMemberIDs(ctx context.Context, roomID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, getRoomMemberIDs, roomID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getRooms = `-- name: GetRooms :many
 SELECT
     rooms.id,
@@ -132,4 +157,42 @@ func (q *Queries) GetRooms(ctx context.Context, userID uuid.UUID) ([]GetRoomsRow
 		return nil, err
 	}
 	return items, nil
+}
+
+const markOwnMessageRead = `-- name: MarkOwnMessageRead :exec
+UPDATE room_members
+SET last_read_seq = GREATEST(last_read_seq, $1)
+WHERE room_id = $2 AND user_id = $3
+`
+
+type MarkOwnMessageReadParams struct {
+	Seq      int64
+	RoomID   uuid.UUID
+	SenderID uuid.UUID
+}
+
+func (q *Queries) MarkOwnMessageRead(ctx context.Context, arg MarkOwnMessageReadParams) error {
+	_, err := q.db.Exec(ctx, markOwnMessageRead, arg.Seq, arg.RoomID, arg.SenderID)
+	return err
+}
+
+const markRoomRead = `-- name: MarkRoomRead :execrows
+UPDATE room_members AS m
+SET last_read_seq = GREATEST(m.last_read_seq, LEAST($1::bigint, r.last_seq))
+FROM rooms AS r
+WHERE r.id = m.room_id AND m.room_id = $2 AND m.user_id = $3
+`
+
+type MarkRoomReadParams struct {
+	Seq    int64
+	RoomID uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) MarkRoomRead(ctx context.Context, arg MarkRoomReadParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markRoomRead, arg.Seq, arg.RoomID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

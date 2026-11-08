@@ -44,3 +44,18 @@ RETURNING id;
 INSERT INTO room_members (room_id, user_id)
 VALUES ($1, $2)
 ON CONFLICT (room_id, user_id) DO NOTHING;
+
+-- name: GetRoomMemberIDs :many
+SELECT user_id from room_members
+WHERE room_id = @room_id;
+
+-- name: MarkOwnMessageRead :exec
+UPDATE room_members
+SET last_read_seq = GREATEST(last_read_seq, @seq)
+WHERE room_id = @room_id AND user_id = @sender_id;
+
+-- name: MarkRoomRead :execrows
+UPDATE room_members AS m
+SET last_read_seq = GREATEST(m.last_read_seq, LEAST(@seq::bigint, r.last_seq))
+FROM rooms AS r
+WHERE r.id = m.room_id AND m.room_id = @room_id AND m.user_id = @user_id;
