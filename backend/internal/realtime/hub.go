@@ -1,19 +1,38 @@
 package realtime
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"strings"
 	"sync"
+	"time"
 
+	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/messaging"
 	"github.com/google/uuid"
 )
 
+const (
+	// maxTextBytes caps a message body. It also bounds the worst-case memory
+	// of a full outbound buffer (phase-1-design §3.1).
+	maxTextBytes = 4096
+	// sendTimeout bounds the save transaction plus the member lookup.
+	sendTimeout = 5 * time.Second
+)
+
 type Hub struct {
-	mu      sync.RWMutex
-	Clients map[uuid.UUID]map[*Client]struct{}
+	mu         sync.RWMutex
+	Clients    map[uuid.UUID]map[*Client]struct{}
+	MsgService MessageService
+	logger     *slog.Logger
 }
 
-func New() *Hub {
+func New(msgService MessageService, logger *slog.Logger) *Hub {
 	return &Hub{
-		Clients: map[uuid.UUID]map[*Client]struct{}{},
+		Clients:    map[uuid.UUID]map[*Client]struct{}{},
+		MsgService: msgService,
+		logger:     logger,
 	}
 }
 
@@ -54,4 +73,115 @@ func (h *Hub) GetClients(userID uuid.UUID) []*Client {
 		clients = append(clients, client)
 	}
 	return clients
+}
+
+// handleSend runs on the sender's read pump goroutine: validate, save, ack
+// the sender, then fan the message out to every member connection.
+func (h *Hub) handleSend(ctx context.Context, from *Client, p SendMessagePayload) {
+	roomID, err := uuid.Parse(p.RoomID)
+	if err != nil {
+		h.sendError(from, ErrCodeInvalidPayload, "roomId must be a UUID", p.ClientMsgID)
+		return
+	}
+	clientMsgID, err := uuid.Parse(p.ClientMsgID)
+	if err != nil {
+		h.sendError(from, ErrCodeInvalidPayload, "clientMsgId must be a UUID", "")
+		return
+	}
+	if strings.TrimSpace(p.Text) == "" {
+		h.sendError(from, ErrCodeInvalidPayload, "text must not be empty", p.ClientMsgID)
+		return
+	}
+	if len(p.Text) > maxTextBytes {
+		h.sendError(from, ErrCodeInvalidPayload, "text is too long", p.ClientMsgID)
+		return
+	}
+
+	// Detached from the connection's cancellation on purpose: once the save
+	// commits, the broadcast must still happen even if the sender's socket
+	// closes in the meantime. The timeout still bounds the work.
+	opCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sendTimeout)
+	defer cancel()
+
+	res, err := h.MsgService.SaveMessage(opCtx, messaging.SaveMessageParams{
+		RoomID:      roomID,
+		SenderID:    from.UserID, // from the session, never from the payload
+		ClientMsgID: clientMsgID,
+		Text:        p.Text,
+	})
+	if err != nil {
+		if errors.Is(err, messaging.ErrNotMember) {
+			h.sendError(from, ErrCodeNotMember, "not a member of this room", p.ClientMsgID)
+			return
+		}
+		h.logger.Error("save message", "room_id", roomID, "user_id", from.UserID, "err", err)
+		h.sendError(from, ErrCodeInternal, "could not save message", p.ClientMsgID)
+		return
+	}
+
+	ack, err := encodeFrame(AckMessageType, AckMessage{
+		ClientMsgID: p.ClientMsgID,
+		RoomID:      p.RoomID,
+		Seq:         res.Seq,
+		CreatedAt:   res.CreatedAt,
+	})
+	if err != nil {
+		h.logger.Error("encode ack", "err", err)
+		return
+	}
+	from.Enqueue(ack)
+
+	// A duplicate was already broadcast when it was first saved, so only the
+	// ack is repeated. Recipients dedupe by seq anyway.
+	if res.IsDuplicate {
+		return
+	}
+
+	memberIDs, err := h.MsgService.RoomMemberIDs(opCtx, roomID)
+	if err != nil {
+		// The message is committed; recipients recover it through seq-gap
+		// detection or the catch-up fetch on reconnect.
+		h.logger.Error("room member ids", "room_id", roomID, "err", err)
+		return
+	}
+
+	// Marshal once, enqueue the same bytes to every connection.
+	frame, err := encodeFrame(MsgMessageType, ChatMessage{
+		RoomID:      p.RoomID,
+		Seq:         res.Seq,
+		SenderID:    from.UserID.String(),
+		ClientMsgID: p.ClientMsgID,
+		Text:        p.Text,
+		CreatedAt:   res.CreatedAt,
+	})
+	if err != nil {
+		h.logger.Error("encode message", "err", err)
+		return
+	}
+
+	for _, memberID := range memberIDs {
+		for _, c := range h.GetClients(memberID) {
+			if c == from {
+				continue // the sending tab already got the ack
+			}
+			c.Enqueue(frame)
+		}
+	}
+}
+
+func (h *Hub) sendError(to *Client, code, msg, clientMsgID string) {
+	frame, err := encodeFrame(ErrorMessageType, ErrorMessage{
+		Code:        code,
+		Message:     msg,
+		ClientMsgID: clientMsgID,
+	})
+	if err != nil {
+		h.logger.Error("encode error frame", "err", err)
+		return
+	}
+	to.Enqueue(frame)
+}
+
+func encodeFrame(t MessageType, payload any) ([]byte, error) {
+	return json.Marshal(OutboundEnvelope{Type: t, Payload: payload})
 }

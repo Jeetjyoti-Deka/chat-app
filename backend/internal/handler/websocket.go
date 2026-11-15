@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/realtime"
@@ -24,11 +25,19 @@ func (h *Handler) UpgradeWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client := realtime.NewClient(userID, c)
+	client := realtime.NewClient(userID, c, h.hub)
 
 	h.hub.AddClient(client)
-	defer h.hub.RemoveClient(client)
+	ctx, cancel := context.WithCancel(r.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		client.WritePump(ctx)
+	}()
 
-	// read and write pump
-	client.ReadPump(r.Context())
+	client.ReadPump(ctx)
+	h.hub.RemoveClient(client)
+	cancel()
+	<-done
+	client.Close()
 }

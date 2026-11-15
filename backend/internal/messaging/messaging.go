@@ -41,6 +41,11 @@ type SaveMessageParams struct {
 
 var ErrNotMember = errors.New("messaging: not a member")
 
+// RoomMemberIDs returns the user IDs of everyone in the room.
+func (s *Service) RoomMemberIDs(ctx context.Context, roomID uuid.UUID) ([]uuid.UUID, error) {
+	return s.repo.GetRoomMemberIDs(ctx, roomID)
+}
+
 func (s *Service) SaveMessage(ctx context.Context, params SaveMessageParams) (SaveResult, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

@@ -1,8 +1,12 @@
 package realtime
 
 import (
+	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/messaging"
+	"github.com/google/uuid"
 )
 
 type MessageType string
@@ -12,6 +16,18 @@ const (
 	AckMessageType   MessageType = "ack"
 	ErrorMessageType MessageType = "error"
 	MsgMessageType   MessageType = "message"
+)
+
+type MessageService interface {
+	SaveMessage(ctx context.Context, p messaging.SaveMessageParams) (messaging.SaveResult, error)
+	RoomMemberIDs(ctx context.Context, roomID uuid.UUID) ([]uuid.UUID, error)
+}
+
+// Error codes sent in ErrorMessage.Code.
+const (
+	ErrCodeInvalidPayload = "invalid_payload"
+	ErrCodeNotMember      = "not_member"
+	ErrCodeInternal       = "internal"
 )
 
 type InboundEnvelope struct {

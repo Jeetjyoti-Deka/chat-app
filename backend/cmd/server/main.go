@@ -14,6 +14,7 @@ import (
 
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/config"
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/handler"
+	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/messaging"
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/realtime"
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/store"
 )
@@ -46,7 +47,9 @@ func run(log *slog.Logger) error {
 	}
 
 	repo := store.New(pool)
-	hub := realtime.New()
+	msgService := messaging.NewService(pool, repo)
+
+	hub := realtime.New(msgService, log)
 	hnd := handler.New(repo, log, pool, &cfg, hub)
 
 	mux := http.NewServeMux()

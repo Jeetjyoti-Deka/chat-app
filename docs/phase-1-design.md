@@ -59,9 +59,75 @@ Questions to answer here before writing the hub:
 - **Send path:** where does the send transaction run? Not in the hub goroutine, because a slow database would block every room. So where?
 - **Presence:** where is the per-user connection count kept, and when exactly do you broadcast "offline"?
 
+### 3.1 Outbound path and slow clients (decided, 2026-11-09)
+
+Answers the "who owns closing" and "buffer full" questions above. Library in use: `coder/websocket` v1.8.15.
+
+**Outbound buffer.** Each `Client` has `send chan []byte` with **64 slots (frames, not bytes)**. Frames are marshalled once per broadcast, and the same `[]byte` is queued to every recipient. Nothing except the write pump calls `Conn.Write`. All outbound traffic (acks, broadcasts, and later presence/typing) goes through a non-blocking `Enqueue`.
+
+- *Why 64:* it absorbs a burst (several busy rooms flushing at once) without kicking a healthy client. It is a guess until Phase 4 measures it.
+- *Memory:* the fixed cost is 64 slice headers × 24 B ≈ 1.5 KB per connection (≈ 15 MB at 10k connections). Frame bytes are held only while queued. The worst case for a single slow client is 64 × max frame size. That is bounded by the text-length cap in validation and by `Conn.SetReadLimit` on inbound frames.
+- *Not counted above:* two goroutine stacks and the library's read/write buffers per connection. Phase 4 measures the real total.
+
+**Buffer full: disconnect the client.**
+
+| Option | Problem |
+|---|---|
+| Block until there is room | A slow recipient stalls whoever is broadcasting (the sender's read pump), so one bad network hurts healthy users. |
+| Drop the frame | The client gets a gap in `seq` and never knows about it. |
+| **Disconnect (chosen)** | Safe because of per-room gap-free `seq`: the client reconnects and fetches `after=lastSeq`. "Too slow" becomes "reconnect and catch up". |
+
+**Write timeout: 5 s** per `Write` (named constant `writeTimeout`). Without it, a dead TCP peer with a full kernel buffer would block the write pump forever. In `coder/websocket`, a write timeout hard-closes the connection, which is what we want.
+
+**Don't close `send`.** Any read pump can enqueue (the hub is mutex-based, with no single sending goroutine). Closing the channel while another goroutine sends to it panics. Shutdown is signalled by closing the connection and cancelling the context, never by closing the channel.
+
+**Close ownership: the handler goroutine (`UpgradeWS`) owns cleanup. Everything else only triggers it, and every trigger ends in `ReadPump` returning.**
+
+`coder/websocket` allows `Close` to be called concurrently with anything, and closing the connection makes a blocked `Read` return an error. So every exit path becomes: close the connection → `Read` fails → read pump returns → handler cleans up.
+
+| Trigger | Noticed by | Action |
+|---|---|---|
+| Client closes the tab / network error | read pump (`Read` errors) | returns |
+| Write error or 5 s timeout | write pump | returns. The timeout hard-closes the connection, so `Read` fails |
+| Slow consumer (buffer full) | `Enqueue`, on the *sender's* goroutine | `client.kick(4001, "slow consumer")` |
+| Server shutdown | `r.Context()` cancelled | `Read` fails (hard close; Phase 6 adds a proper `1001`) |
+
+`kick(code, reason)` is guarded by a `sync.Once` and runs `Conn.Close(code, reason)` **in a new goroutine**. `Close` can take up to 10 s (5 s to write the close frame, 5 s waiting for the peer's reply), and `Enqueue` runs on someone else's read pump, so it must never block.
+
+*Why not kick by cancelling the context:* in `coder/websocket`, cancelling the context passed to `Read` hard-closes the connection with **no close frame** (`conn.go`, `setupReadTimeout`). The client would always see `1006` instead of `4001`.
+
+Handler cleanup order, after `ReadPump` returns:
+
+1. `hub.RemoveClient(client)`, so no new frames are queued to this client.
+2. `cancel()` the connection context, so the write pump stops. Its per-write timeout context derives from this one, so a write in progress is interrupted too.
+3. Wait for the write pump to exit (WaitGroup / done channel), so no goroutine outlives its connection.
+4. `Conn.CloseNow()` as a safety net (a no-op if already closed).
+
+The pumps never touch the hub and never clean up. They return, or call `kick`.
+
+**Close codes (server → client contract).** The 4000–4999 range is reserved for applications.
+
+| Code | Meaning | Client action |
+|---|---|---|
+| `1000` | Normal close (client logged out / navigated away) | nothing |
+| `1001` | Server going away (deploy, shutdown) | reconnect |
+| `4001` | Slow consumer, kicked | reconnect + catch up |
+| `4401` | Session invalid or expired | **don't** reconnect; go to login |
+| `1006` | Abnormal: connection died with no close frame | reconnect + catch up |
+
+**Client rule: every close means reconnect, unless the code says don't (`1000`, `4401`).** The client must not reconnect only on `4001`. A slow client's network is jammed by definition, so the close frame may never arrive. `Close` gives up after its timeout, and the browser sees `1006`. The code helps logging and UX; correctness does not depend on it.
+
+**Reconnect procedure (frontend; fixes problem 3 from DECISIONS.md):**
+
+1. Back off exponentially with jitter (e.g. 0.5 s, 1 s, 2 s… capped at 30 s, ± random), so 10k clients kicked by a deploy don't all reconnect at once.
+2. **Open the socket first**, then for each room fetch `GET /rooms/{id}/messages?after=<lastSeq>`. Fetching first would lose any message committed between the fetch and the connect. Connecting first can only produce duplicates, and the client drops anything with `seq <= lastSeq`. Duplicates are harmless; gaps are not.
+
+**Known gap: silently dead connections.** If the network drops without a FIN/RST, neither side gets an error. Browsers answer server pings but don't expose them to JS. Fix: server-side heartbeat with `Conn.Ping(ctx)` on a ticker (it only completes while the read pump is reading). This is required anyway before Phase 5, because the ALB drops idle connections after 60 s by default. Deferred for now.
+
 ## 4. Proof
 
 - [x] Integration test against real Postgres: concurrent sends to one room produce `seq` 1..N with no gaps or duplicates.
 - [x] Test: resending the same `clientMsgId` returns the same `seq`, and `last_seq` does not move.
+- [ ] Outbound path tests (`httptest` server + `websocket.Dial`, run with `-race`): an enqueued frame is delivered; two tabs for the same user both receive it; a client that never reads gets kicked (`Enqueue` returns false, the client is removed from the hub, the connection is closed); after a client disconnects, the hub no longer has it and no pump goroutine leaks.
 - [ ] Test: disconnect, send messages from another client, reconnect with `after=lastSeq`, and get exactly the missed ones.
 - [ ] README section.

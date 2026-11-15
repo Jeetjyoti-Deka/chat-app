@@ -2,19 +2,28 @@ package realtime
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
+	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 )
 
+const outboundChSize = 64
+const writeTimeout = 5 * time.Second
+const slowConsumerCode websocket.StatusCode = 4001
+
 type Client struct {
-	UserID uuid.UUID
-	Conn   *websocket.Conn
+	UserID   uuid.UUID
+	Conn     *websocket.Conn
+	send     chan []byte
+	Hub      *Hub
+	kickOnce sync.Once
 }
 
-func NewClient(userID uuid.UUID, conn *websocket.Conn) *Client {
-	return &Client{UserID: userID, Conn: conn}
+func NewClient(userID uuid.UUID, conn *websocket.Conn, h *Hub) *Client {
+	return &Client{UserID: userID, Conn: conn, send: make(chan []byte, outboundChSize), Hub: h}
 }
 
 func (c *Client) Close() {
@@ -22,16 +31,71 @@ func (c *Client) Close() {
 }
 
 func (c *Client) ReadPump(ctx context.Context) {
-	defer c.Close()
-
 	for {
 		_, msg, err := c.Conn.Read(ctx)
 		if err != nil {
 			break
 		}
 
-		// fan out message
-		fmt.Println(msg)
+		// parse message
+		var incEnvelope InboundEnvelope
+		if err := json.Unmarshal(msg, &incEnvelope); err != nil {
+			c.Hub.logger.Warn("decode inbound envelope", "user_id", c.UserID, "err", err)
+			return
+		}
+
+		switch incEnvelope.Type {
+		case SendMessageType:
+			var sendPayload SendMessagePayload
+			if err := json.Unmarshal(incEnvelope.Payload, &sendPayload); err != nil {
+				c.Hub.logger.Warn("decode send payload", "user_id", c.UserID, "err", err)
+				return
+			}
+			c.Hub.handleSend(ctx, c, sendPayload)
+
+		default:
+			c.Hub.logger.Debug("unknown message type", "user_id", c.UserID, "type", incEnvelope.Type)
+		}
 	}
 
+}
+
+// Enqueue queues a frame without blocking
+func (c *Client) Enqueue(frame []byte) bool {
+	select {
+	case c.send <- frame:
+		return true
+	default:
+		c.kick(slowConsumerCode, "slow consumer")
+		return false
+	}
+}
+
+func (c *Client) kick(code websocket.StatusCode, reason string) {
+	c.kickOnce.Do(func() {
+		go func() {
+			_ = c.Conn.Close(code, reason)
+		}()
+	})
+}
+
+func (c *Client) WritePump(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case message := <-c.send:
+				writeCtx, cancel := context.WithTimeout(
+				ctx,
+				writeTimeout,
+			)
+
+			err := c.Conn.Write(writeCtx, websocket.MessageText, message)
+			cancel()
+
+			if err != nil {
+				return
+			}
+		}
+	}
 }
