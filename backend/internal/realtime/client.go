@@ -85,7 +85,7 @@ func (c *Client) WritePump(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case message := <-c.send:
-				writeCtx, cancel := context.WithTimeout(
+			writeCtx, cancel := context.WithTimeout(
 				ctx,
 				writeTimeout,
 			)

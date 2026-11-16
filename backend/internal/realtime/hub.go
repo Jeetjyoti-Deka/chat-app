@@ -36,7 +36,7 @@ func New(msgService MessageService, logger *slog.Logger) *Hub {
 	}
 }
 
-func (h *Hub) AddClient(client *Client) {
+func (h *Hub) addClient(client *Client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -47,7 +47,7 @@ func (h *Hub) AddClient(client *Client) {
 	h.Clients[client.UserID][client] = struct{}{}
 }
 
-func (h *Hub) RemoveClient(client *Client) {
+func (h *Hub) removeClient(client *Client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -56,6 +56,22 @@ func (h *Hub) RemoveClient(client *Client) {
 	if len(h.Clients[client.UserID]) == 0 {
 		delete(h.Clients, client.UserID)
 	}
+}
+
+func (h *Hub) Serve(ctx context.Context, client *Client) {
+	h.addClient(client)
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		client.WritePump(ctx)
+	}()
+
+	client.ReadPump(ctx)
+	h.removeClient(client)
+	cancel()
+	<-done
+	client.Close()
 }
 
 func (h *Hub) GetClients(userID uuid.UUID) []*Client {
