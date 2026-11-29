@@ -59,3 +59,9 @@ UPDATE room_members AS m
 SET last_read_seq = GREATEST(m.last_read_seq, LEAST(@seq::bigint, r.last_seq))
 FROM rooms AS r
 WHERE r.id = m.room_id AND m.room_id = @room_id AND m.user_id = @user_id;
+
+-- name: IsMember :one
+SELECT EXISTS (
+  SELECT 1 FROM room_members
+  WHERE room_id = @room_id AND user_id = @user_id
+);

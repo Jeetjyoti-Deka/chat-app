@@ -128,6 +128,6 @@ The pumps never touch the hub and never clean up. They return, or call `kick`.
 
 - [x] Integration test against real Postgres: concurrent sends to one room produce `seq` 1..N with no gaps or duplicates.
 - [x] Test: resending the same `clientMsgId` returns the same `seq`, and `last_seq` does not move.
-- [ ] Outbound path tests (`httptest` server + `websocket.Dial`, run with `-race`): an enqueued frame is delivered; two tabs for the same user both receive it; a client that never reads gets kicked (`Enqueue` returns false, the client is removed from the hub, the connection is closed); after a client disconnects, the hub no longer has it and no pump goroutine leaks.
+- [x] Outbound path tests (`httptest` server + `websocket.Dial`, run with `-race`): an enqueued frame is delivered; two tabs for the same user both receive it; a client that never reads gets kicked (`Enqueue` returns false, the client is removed from the hub, the connection is closed); after a client disconnects, the hub no longer has it and no pump goroutine leaks.
 - [ ] Test: disconnect, send messages from another client, reconnect with `after=lastSeq`, and get exactly the missed ones.
 - [ ] README section.

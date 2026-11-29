@@ -42,6 +42,86 @@ func (q *Queries) FindMessageByClientMsgID(ctx context.Context, arg FindMessageB
 	return i, err
 }
 
+const getMessagesAfter = `-- name: GetMessagesAfter :many
+SELECT room_id, seq, sender_id, client_msg_id, body, created_at FROM messages
+WHERE room_id = $1 AND seq > $2
+ORDER BY seq ASC
+LIMIT $3
+`
+
+type GetMessagesAfterParams struct {
+	RoomID       uuid.UUID
+	After        int64
+	MessageLimit int32
+}
+
+func (q *Queries) GetMessagesAfter(ctx context.Context, arg GetMessagesAfterParams) ([]Message, error) {
+	rows, err := q.db.Query(ctx, getMessagesAfter, arg.RoomID, arg.After, arg.MessageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Message{}
+	for rows.Next() {
+		var i Message
+		if err := rows.Scan(
+			&i.RoomID,
+			&i.Seq,
+			&i.SenderID,
+			&i.ClientMsgID,
+			&i.Body,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getMessagesBefore = `-- name: GetMessagesBefore :many
+SELECT room_id, seq, sender_id, client_msg_id, body, created_at from messages
+WHERE room_id = $1 AND seq < $2
+ORDER BY seq DESC
+LIMIT $3
+`
+
+type GetMessagesBeforeParams struct {
+	RoomID       uuid.UUID
+	Before       int64
+	MessageLimit int32
+}
+
+func (q *Queries) GetMessagesBefore(ctx context.Context, arg GetMessagesBeforeParams) ([]Message, error) {
+	rows, err := q.db.Query(ctx, getMessagesBefore, arg.RoomID, arg.Before, arg.MessageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Message{}
+	for rows.Next() {
+		var i Message
+		if err := rows.Scan(
+			&i.RoomID,
+			&i.Seq,
+			&i.SenderID,
+			&i.ClientMsgID,
+			&i.Body,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertMessage = `-- name: InsertMessage :one
 INSERT INTO messages (room_id, seq, sender_id, client_msg_id, body)
 VALUES ($1, $2, $3, $4, $5)

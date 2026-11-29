@@ -69,6 +69,6 @@ Small first version to ship: **Phase 1 deployed on AWS** (Phase 5's infrastructu
 - [x] Auth routes, room creation, WebSocket upgrade; hub keyed by user with a set of connections per user (multi-tab).
 - [x] Send transaction: `internal/messaging` `Service.SaveMessage` (seq under room lock, idempotent on `clientMsgId`, `ErrNotMember`). Proven by `TestConcurrentSends` and `TestDuplicatedSend` against a separate `chat_test` DB (`make test-db`, `internal/testdb`) (2026-11-08).
 - [x] Outbound path decided: 64-frame `send` buffer, non-blocking `Enqueue`, kick slow clients with close code `4001`, 5 s write timeout, `UpgradeWS` owns cleanup (every trigger ends in `ReadPump` returning), close-code table, and the client rule "every close means reconnect unless the code says don't". See `docs/phase-1-design.md` §3.1 (2026-11-09).
-- [ ] **Now: build the outbound path** (Jeet): `Client.send`, `Enqueue`, `kick`, `WritePump`, the new `UpgradeWS` cleanup order, and the outbound tests in §4.
-- [ ] **Then: wire sending into the WebSocket**: read pump decodes/validates `send`, calls `SaveMessage`, acks the sender, hub broadcasts `message` to all members' connections (`GetRoomMemberIDs` after commit).
-- [ ] Then: history endpoint (`before`/`after`), `POST /rooms/{id}/read` (`MarkRoomRead`), reconnect catch-up test (§4).
+- [x] Outbound path built: `Client.send`, `Enqueue`, `kick`, `WritePump`; connection lifecycle moved into `Hub.Serve`. Outbound tests pass with `-race` (delivery, multi-tab, kick, cleanup) (2026-11-16).
+- [x] Sending wired into the WebSocket: read pump decodes `send`, `handleSend` validates, calls `SaveMessage`, acks the sender, broadcasts `message` to members' other connections (2026-11-15).
+- [ ] **Now: history endpoint** (`before`/`after`), `POST /rooms/{id}/read` (`MarkRoomRead`), reconnect catch-up test (§4).

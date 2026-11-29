@@ -11,3 +11,16 @@ RETURNING created_at;
 -- name: FindMessageByClientMsgID :one
 SELECT room_id, seq, created_at, client_msg_id FROM messages
 WHERE room_id = @room_id AND sender_id = @sender_id AND client_msg_id = @client_msg_id;
+
+-- name: GetMessagesBefore :many
+SELECT * from messages
+WHERE room_id = @room_id AND seq < @before
+ORDER BY seq DESC
+LIMIT @message_limit;
+
+-- name: GetMessagesAfter :many
+SELECT * FROM messages
+WHERE room_id = @room_id AND seq > @after
+ORDER BY seq ASC
+LIMIT @message_limit;
+

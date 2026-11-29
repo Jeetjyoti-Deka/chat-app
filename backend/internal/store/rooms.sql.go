@@ -159,6 +159,25 @@ func (q *Queries) GetRooms(ctx context.Context, userID uuid.UUID) ([]GetRoomsRow
 	return items, nil
 }
 
+const isMember = `-- name: IsMember :one
+SELECT EXISTS (
+  SELECT 1 FROM room_members
+  WHERE room_id = $1 AND user_id = $2
+)
+`
+
+type IsMemberParams struct {
+	RoomID uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) IsMember(ctx context.Context, arg IsMemberParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isMember, arg.RoomID, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const markOwnMessageRead = `-- name: MarkOwnMessageRead :exec
 UPDATE room_members
 SET last_read_seq = GREATEST(last_read_seq, $1)
