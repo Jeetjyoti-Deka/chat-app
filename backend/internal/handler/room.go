@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/store"
 	"github.com/google/uuid"
@@ -90,4 +91,39 @@ func (hnd *Handler) CreateRoom(w http.ResponseWriter, r *http.Request) {
 	}); err != nil {
 		return
 	}
+}
+
+func (hnd *Handler) MarkRoomRead(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(userIDKey).(uuid.UUID)
+	if !ok {
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	roomID, err := uuid.Parse(r.PathValue("room_id"))
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+
+	seq, err := strconv.ParseInt(r.URL.Query().Get("seq"), 10, 64)
+	if err != nil || seq < 0 {
+		http.Error(w, "invalid seq", http.StatusBadRequest)
+		return
+	}
+
+	rows, err := hnd.repo.MarkRoomRead(r.Context(), store.MarkRoomReadParams{RoomID: roomID, UserID: userID, Seq: seq})
+
+	if err != nil {
+		hnd.logger.Error("mark room read error", "err", err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	if rows == 0 {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
