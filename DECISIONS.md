@@ -71,4 +71,4 @@ Small first version to ship: **Phase 1 deployed on AWS** (Phase 5's infrastructu
 - [x] Outbound path decided: 64-frame `send` buffer, non-blocking `Enqueue`, kick slow clients with close code `4001`, 5 s write timeout, `UpgradeWS` owns cleanup (every trigger ends in `ReadPump` returning), close-code table, and the client rule "every close means reconnect unless the code says don't". See `docs/phase-1-design.md` §3.1 (2026-11-09).
 - [x] Outbound path built: `Client.send`, `Enqueue`, `kick`, `WritePump`; connection lifecycle moved into `Hub.Serve`. Outbound tests pass with `-race` (delivery, multi-tab, kick, cleanup) (2026-11-16).
 - [x] Sending wired into the WebSocket: read pump decodes `send`, `handleSend` validates, calls `SaveMessage`, acks the sender, broadcasts `message` to members' other connections (2026-11-15).
-- [ ] **Now: history endpoint** (`before`/`after`), `POST /rooms/{id}/read` (`MarkRoomRead`), reconnect catch-up test (§4).
+- [x] History endpoint (`before`/`after`), `POST /rooms/{id}/read` (`MarkRoomRead`), reconnect catch-up proven end to end by `TestReconnectCatchUp` (§4) (2026-12-01).
