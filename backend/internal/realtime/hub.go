@@ -22,17 +22,21 @@ const (
 )
 
 type Hub struct {
-	mu         sync.RWMutex
-	Clients    map[uuid.UUID]map[*Client]struct{}
-	MsgService MessageService
-	logger     *slog.Logger
+	mu           sync.RWMutex
+	Clients      map[uuid.UUID]map[*Client]struct{}
+	MsgService   MessageService
+	logger       *slog.Logger
+	pingInterval time.Duration
+	pongTimeout  time.Duration
 }
 
 func New(msgService MessageService, logger *slog.Logger) *Hub {
 	return &Hub{
-		Clients:    map[uuid.UUID]map[*Client]struct{}{},
-		MsgService: msgService,
-		logger:     logger,
+		Clients:      map[uuid.UUID]map[*Client]struct{}{},
+		MsgService:   msgService,
+		logger:       logger,
+		pingInterval: defaultPingInterval,
+		pongTimeout:  defaultPongTimeout,
 	}
 }
 
@@ -61,16 +65,22 @@ func (h *Hub) removeClient(client *Client) {
 func (h *Hub) Serve(ctx context.Context, client *Client) {
 	h.addClient(client)
 	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(2)
 	go func() {
-		defer close(done)
+		defer wg.Done()
 		client.WritePump(ctx)
+	}()
+
+	go func() {
+		defer wg.Done()
+		client.PingTicker(ctx)
 	}()
 
 	client.ReadPump(ctx)
 	h.removeClient(client)
 	cancel()
-	<-done
+	wg.Wait()
 	client.Close()
 }
 

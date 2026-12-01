@@ -14,6 +14,11 @@ const outboundChSize = 64
 const writeTimeout = 5 * time.Second
 const slowConsumerCode websocket.StatusCode = 4001
 
+// Heartbeat defaults. Each Hub copies them into its own fields (see New),
+// so tests can shorten them per hub without racing other connections.
+const defaultPingInterval = 20 * time.Second
+const defaultPongTimeout = 10 * time.Second
+
 type Client struct {
 	UserID   uuid.UUID
 	Conn     *websocket.Conn
@@ -94,6 +99,29 @@ func (c *Client) WritePump(ctx context.Context) {
 			cancel()
 
 			if err != nil {
+				return
+			}
+		}
+	}
+}
+
+func (c *Client) PingTicker(ctx context.Context) {
+	ticker := time.NewTicker(c.Hub.pingInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+
+		case <-ticker.C:
+			pingCtx, cancel := context.WithTimeout(ctx, c.Hub.pongTimeout)
+
+			err := c.Conn.Ping(pingCtx)
+			cancel()
+
+			if err != nil {
+				_ = c.Conn.CloseNow()
 				return
 			}
 		}
