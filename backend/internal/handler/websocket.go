@@ -16,7 +16,7 @@ func (h *Handler) UpgradeWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	opts := websocket.AcceptOptions{
-		OriginPatterns: []string{"http://localhost:3000"},
+		OriginPatterns: h.cfg.AllowedOrigins,
 	}
 	c, err := websocket.Accept(w, r, &opts)
 	if err != nil {
