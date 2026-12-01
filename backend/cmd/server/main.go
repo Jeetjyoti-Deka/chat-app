@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/config"
+	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/cors"
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/handler"
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/messaging"
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/realtime"
@@ -68,7 +69,7 @@ func run(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           mux,
+		Handler:           cors.Middleware(cfg.AllowedOrigins, mux),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		// No ReadTimeout/WriteTimeout: they would also apply to hijacked WebSocket
