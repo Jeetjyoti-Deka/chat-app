@@ -42,20 +42,21 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (uuid.UU
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, email
+SELECT id, email, username
 FROM users
 WHERE id = $1
 `
 
 type GetUserRow struct {
-	ID    uuid.UUID
-	Email string
+	ID       uuid.UUID
+	Email    string
+	Username string
 }
 
 func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (GetUserRow, error) {
 	row := q.db.QueryRow(ctx, getUser, id)
 	var i GetUserRow
-	err := row.Scan(&i.ID, &i.Email)
+	err := row.Scan(&i.ID, &i.Email, &i.Username)
 	return i, err
 }
 
@@ -76,4 +77,42 @@ func (q *Queries) GetUserFromEmail(ctx context.Context, email string) (User, err
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const searchUsers = `-- name: SearchUsers :many
+SELECT id, username FROM users
+WHERE LOWER(username) LIKE LOWER($1::text) || '%' AND id != $2
+ORDER BY LOWER(username) = LOWER($3::text) DESC, LOWER(username)
+LIMIT 20
+`
+
+type SearchUsersParams struct {
+	Prefix string
+	UserID uuid.UUID
+	Query  string
+}
+
+type SearchUsersRow struct {
+	ID       uuid.UUID
+	Username string
+}
+
+func (q *Queries) SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error) {
+	rows, err := q.db.Query(ctx, searchUsers, arg.Prefix, arg.UserID, arg.Query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchUsersRow{}
+	for rows.Next() {
+		var i SearchUsersRow
+		if err := rows.Scan(&i.ID, &i.Username); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

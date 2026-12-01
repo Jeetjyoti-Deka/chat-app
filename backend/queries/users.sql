@@ -1,5 +1,5 @@
 -- name: GetUser :one
-SELECT id, email
+SELECT id, email, username
 FROM users
 WHERE id = $1;
 
@@ -15,3 +15,9 @@ INSERT INTO users (
 	last_seen_at
 ) VALUES ($1, $2, $3, $4)
 RETURNING id;
+
+-- name: SearchUsers :many
+SELECT id, username FROM users
+WHERE LOWER(username) LIKE LOWER(@prefix::text) || '%' AND id != @user_id
+ORDER BY LOWER(username) = LOWER(@query::text) DESC, LOWER(username)
+LIMIT 20;

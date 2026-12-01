@@ -66,6 +66,8 @@ func run(log *slog.Logger) error {
 	mux.Handle("GET /ws", hnd.AuthMiddleware(http.HandlerFunc(hnd.UpgradeWS)))
 	mux.Handle("GET /rooms/{room_id}/messages", hnd.AuthMiddleware(http.HandlerFunc(hnd.GetMessages)))
 	mux.Handle("POST /rooms/{room_id}/read", hnd.AuthMiddleware(http.HandlerFunc(hnd.MarkRoomRead)))
+	mux.Handle("GET /users/me", hnd.AuthMiddleware(http.HandlerFunc(hnd.GetMe)))
+	mux.Handle("GET /users/search", hnd.AuthMiddleware(http.HandlerFunc(hnd.SearchUsers)))
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
