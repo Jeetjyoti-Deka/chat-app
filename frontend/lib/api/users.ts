@@ -1,14 +1,14 @@
-import type { User } from "../types/user";
+import type { User, UserSummary } from "../types/user";
 import { apiClient } from "./client";
 
 export const usersApi = {
-  async search(query: string) {
-    return apiClient.get<{ users: User[] }>(
-      `/users/search?q=${encodeURIComponent(query)}`,
-    );
+  getMe() {
+    return apiClient.get<User>("/users/me");
   },
 
-  async getMe() {
-    return apiClient.get<User>("/users/me");
+  search(query: string) {
+    return apiClient.get<{ users: UserSummary[] }>(
+      `/users/search?q=${encodeURIComponent(query)}`,
+    );
   },
 };

@@ -1,30 +1,26 @@
 "use client";
 
-import debounce from "lodash.debounce";
+import debounce from "lodash/debounce";
 import { X, Search } from "lucide-react";
 import { useState, useMemo, useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-import type { User } from "@/lib/types/user";
+import type { UserSummary } from "@/lib/types/user";
 import { usersApi } from "@/lib/api/users";
 import { roomsApi } from "@/lib/api/rooms";
 import { useChat } from "@/contexts/chat-context";
 import { useRooms } from "@/contexts/room-context";
+import { useUser } from "@/contexts/user-context";
 
-interface UserSearchDialogProps {
-  existingConversationIds: string[];
-}
-
-export function UserSearchDialog({
-  existingConversationIds,
-}: UserSearchDialogProps) {
+export function UserSearchDialog() {
   const router = useRouter();
   const { showUserSearch, toggleUserSearch } = useChat();
-  const { addNewRoom } = useRooms();
+  const { rooms, refreshRooms } = useRooms();
+  const { currentUser } = useUser();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [users, setUsers] = useState<User[]>([]);
+  const [users, setUsers] = useState<UserSummary[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isCreatingRoom, setIsCreatingRoom] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,11 +56,7 @@ export function UserSearchDialog({
 
         const data = await usersApi.search(debouncedQuery);
 
-        const filtered = data.users.filter(
-          (user) => !existingConversationIds.includes(user.id),
-        );
-
-        setUsers(filtered);
+        setUsers(data.users.filter((user) => user.id !== currentUser?.id));
       } catch {
         setError("Something went wrong");
       } finally {
@@ -73,18 +65,23 @@ export function UserSearchDialog({
     };
 
     fetchUsers();
-  }, [debouncedQuery, existingConversationIds]);
+  }, [debouncedQuery, currentUser?.id]);
 
-  const handleStartChat = async (user: User) => {
+  const handleStartChat = async (user: UserSummary) => {
     try {
       setIsCreatingRoom(true);
       setError(null);
 
-      const res = await roomsApi.createDirect(user.id);
-      addNewRoom(res.room);
+      // Already chatting with them: just open it.
+      const existing = rooms.find((r) => r.otherUser.id === user.id);
+      let roomId = existing?.roomId;
+      if (!roomId) {
+        // Idempotent on the server: the pair can only ever have one room.
+        roomId = (await roomsApi.createDirect(user.id)).roomId;
+        await refreshRooms();
+      }
 
-      // Navigate to chat room
-      router.push(`/chat/${res.room.roomId}`);
+      router.push(`/chat/${roomId}`);
 
       // Reset state
       setSearchQuery("");

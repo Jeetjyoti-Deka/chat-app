@@ -1,10 +1,21 @@
 "use client";
 
+import { useChat } from "@/contexts/chat-context";
 import { useRooms } from "@/contexts/room-context";
 import { MessageCircle } from "lucide-react";
 
+const STATUS_TEXT = {
+  connecting: "Connecting…",
+  open: null,
+  reconnecting: "Connection lost. Reconnecting…",
+  closed: "Disconnected.",
+} as const;
+
 export function ChatHeader() {
   const { activeRoom } = useRooms();
+  const { status } = useChat();
+  const statusText = STATUS_TEXT[status];
+
   return (
     <div className="animate-in-down border-b border-border bg-card px-6 py-4">
       <div className="flex items-center gap-3">
@@ -13,11 +24,11 @@ export function ChatHeader() {
         </div>
         <div>
           <h1 className="text-xl font-semibold text-foreground">
-            {`@${activeRoom?.otherUser.username}` || "Minimalist Chat"}
+            {activeRoom ? `@${activeRoom.otherUser.username}` : "Chat"}
           </h1>
-          <p className="text-sm text-muted-foreground">
-            A smooth, elegant conversation experience
-          </p>
+          {statusText && (
+            <p className="text-sm text-muted-foreground">{statusText}</p>
+          )}
         </div>
       </div>
     </div>

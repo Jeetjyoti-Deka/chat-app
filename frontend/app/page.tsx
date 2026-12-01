@@ -21,11 +21,8 @@ export default function LoginPage() {
     setIsLoading(true);
     try {
       if (!isSignup) {
-        const data = await authApi.login(email, password);
-
-        if ("message" in data && data.message == "login successful") {
-          router.push("/chat");
-        }
+        await authApi.login(email, password); // 204; the session cookie is set
+        router.push("/chat");
       } else {
         await authApi.signup(email, username, password);
         setPassword("");
@@ -193,11 +190,11 @@ export default function LoginPage() {
               {isLoading ? (
                 <>
                   <div className="h-4 w-4 rounded-full border-2 border-primary-foreground border-r-transparent animate-spin" />
-                  <span>Logging in...</span>
+                  <span>{isSignup ? "Creating account..." : "Logging in..."}</span>
                 </>
               ) : (
                 <>
-                  <span>Login</span>
+                  <span>{isSignup ? "Sign up" : "Login"}</span>
                   <ArrowRight
                     size={18}
                     className="group-hover:translate-x-1 transition-transform duration-200"

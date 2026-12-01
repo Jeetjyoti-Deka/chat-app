@@ -2,84 +2,55 @@
 
 import { useRooms } from "@/contexts/room-context";
 import { useUser } from "@/contexts/user-context";
-import type { RoomPreview } from "@/lib/types/room";
+import { unreadCount, type RoomPreview } from "@/lib/types/room";
 import { formatMessageTime } from "@/lib/utils";
-import { X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 
 export default function ConversationItem({ room }: { room: RoomPreview }) {
   const router = useRouter();
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const { activeRoom } = useRooms();
+  const { activeRoomId } = useRooms();
   const { currentUser } = useUser();
+  const isActive = activeRoomId === room.roomId;
+  const unread = isActive ? 0 : unreadCount(room);
 
-  const onSelectRoom = () => {
-    router.push(`/chat/${room.roomId}`);
-  };
-
-  // TODO: implement unread_count
   return (
-    <div
-      key={room.roomId}
-      onMouseEnter={() => setHoveredId(room.roomId)}
-      onMouseLeave={() => setHoveredId(null)}
-      className="group animate-in-up relative"
+    <button
+      onClick={() => router.push(`/chat/${room.roomId}`)}
+      className={`w-full text-left px-4 py-3 rounded-lg transition-all duration-200 animate-in-up ${
+        isActive
+          ? "bg-primary text-primary-foreground hover:bg-primary/70"
+          : "text-foreground hover:bg-muted"
+      }`}
     >
-      <button
-        onClick={() => onSelectRoom()}
-        className={`w-full text-left px-4 py-3 rounded-lg transition-all duration-200 flex-1 ${
-          activeRoom?.roomId === room.roomId
-            ? "bg-primary text-primary-foreground group-hover:bg-primary/70"
-            : "text-foreground hover:bg-muted"
-        }`}
-      >
+      <div className="flex items-center justify-between gap-2">
         <div className="font-medium truncate text-sm">
           @{room.otherUser.username}
         </div>
-        {room.lastMessage && (
+        {unread > 0 && (
+          <span className="shrink-0 rounded-full bg-primary text-primary-foreground text-xs px-2 py-0.5">
+            {unread > 99 ? "99+" : unread}
+          </span>
+        )}
+      </div>
+      {room.lastMessage && (
+        <>
           <div
             className={`text-xs truncate mt-1 ${
-              activeRoom?.roomId === room.roomId
-                ? "text-primary-foreground/70"
-                : "text-muted-foreground"
+              isActive ? "text-primary-foreground/70" : "text-muted-foreground"
             }`}
           >
             {room.lastMessage.senderId === currentUser?.id && "you: "}
-            {room.lastMessage.payload.text}
+            {room.lastMessage.text}
           </div>
-        )}
-        {room.lastMessage?.timestamp && (
           <div
             className={`text-xs mt-1 ${
-              activeRoom?.roomId === room.roomId
-                ? "text-primary-foreground/50"
-                : "text-muted-foreground"
+              isActive ? "text-primary-foreground/50" : "text-muted-foreground"
             }`}
           >
-            {formatMessageTime(room.lastMessage?.timestamp)}
+            {formatMessageTime(room.lastMessage.createdAt)}
           </div>
-        )}
-        <div>
-          {room.otherUser.isOnline ? (
-            <span className="text-green-300">Online</span>
-          ) : (
-            <span className="text-gray-400">Offline</span>
-          )}
-        </div>
-      </button>
-      {hoveredId === room.roomId && (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            // TODO: implement this later
-            // onDeleteroom(room.roomId);
-          }}
-          className="absolute right-3 mt-2 p-1.5 rounded-md hover:bg-destructive/10 text-destructive opacity-0 group-hover:opacity-100 transition-opacity duration-200"
-        >
-          <X size={16} />
-        </button>
+        </>
       )}
-    </div>
+    </button>
   );
 }

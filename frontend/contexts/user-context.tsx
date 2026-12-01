@@ -1,5 +1,7 @@
+"use client";
+
 import { usersApi } from "@/lib/api/users";
-import { User } from "@/lib/types/user";
+import type { User } from "@/lib/types/user";
 import { createContext, useContext, useEffect, useState } from "react";
 
 type UserContextType = {
@@ -14,18 +16,11 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const [userLoading, setUserLoading] = useState(true);
 
   useEffect(() => {
-    async function getCurrentUser() {
-      try {
-        const res = await usersApi.getMe();
-        setCurrentUser(res);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        setUserLoading(false);
-      }
-    }
-
-    getCurrentUser();
+    usersApi
+      .getMe()
+      .then(setCurrentUser)
+      .catch((e) => console.error(e)) // a 401 already redirected to login
+      .finally(() => setUserLoading(false));
   }, []);
 
   return (

@@ -19,11 +19,12 @@ export function ChatSidebar() {
     try {
       await authApi.logout();
     } catch (e) {
-      // log error to grafana
+      console.error(e);
     } finally {
+      // Leaving /chat unmounts ChatProvider, which closes the socket with 1000.
       router.push("/");
     }
-  }, []);
+  }, [router]);
 
   if (roomsLoading) {
     return null;

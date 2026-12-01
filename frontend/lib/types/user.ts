@@ -1,7 +1,12 @@
+// GET /users/me
 export type User = {
   id: string; // UUID
-  username: string; // public identifier
-  email?: string; // optional on frontend
-  isOnline: boolean;
-  lastSeen?: string;
+  username: string;
+  email: string;
+};
+
+// GET /users/search?q= (no email: other users' emails are private)
+export type UserSummary = {
+  id: string;
+  username: string;
 };

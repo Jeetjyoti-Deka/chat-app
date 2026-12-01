@@ -9,7 +9,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    const handler = (event: Event) => {
+    const handler = () => {
       router.replace("/");
     };
 

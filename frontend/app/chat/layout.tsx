@@ -20,10 +20,7 @@ export default function ChatLayout({
             <div className="flex h-screen bg-background">
               <ChatSidebar />
               {/* User Search Dialog */}
-              <UserSearchDialog
-                // TODO: fix this
-                existingConversationIds={[]}
-              />
+              <UserSearchDialog />
               {children}
             </div>
           </ChatProvider>

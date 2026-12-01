@@ -1,43 +1,56 @@
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
+export const API_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
+
+// The backend answers errors with plain text (http.Error). JSON {error} is
+// still accepted in case that changes.
+async function errorMessage(res: Response): Promise<string> {
+  const fallback = "Something went wrong. Please try again later.";
+  try {
+    if (res.headers.get("content-type")?.includes("application/json")) {
+      const data = await res.json();
+      return data.error || fallback;
+    }
+    return (await res.text()).trim() || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const headers: HeadersInit = {
-    "Content-Type": "application/json",
-    ...(options.headers || {}),
-  };
+  const headers: HeadersInit = { ...(options.headers || {}) };
+  if (options.body !== undefined) {
+    (headers as Record<string, string>)["Content-Type"] = "application/json";
+  }
 
-  const res = await fetch(`${BASE_URL}${path}`, {
+  const res = await fetch(`${API_URL}${path}`, {
     ...options,
     headers,
-    credentials: "include",
+    credentials: "include", // send the session cookie cross-origin (needs CORS on the backend)
   });
 
   if (res.status === 401) {
     window.dispatchEvent(new Event("unauthorized"));
-    throw new Error("unauthorized");
+    throw new ApiError(401, "unauthorized");
   }
 
   if (!res.ok) {
-    const contentType = res.headers.get("content-type");
-
-    if (contentType?.includes("application/json")) {
-      const errorData = await res.json();
-      throw new Error(
-        errorData.error || "Something went wrong. Please try again later.",
-      );
-    }
-
-    const text = await res.text();
-    throw new Error(text || "Something went wrong. Please try again later.");
+    throw new ApiError(res.status, await errorMessage(res));
   }
 
-  const contentType = res.headers.get("content-type");
-
-  if (contentType?.includes("application/json")) {
+  if (res.headers.get("content-type")?.includes("application/json")) {
     return res.json();
   }
 
-  return {} as T; // no body case (201, 204 etc)
+  return undefined as T; // 204 No Content
 }
 
 export const apiClient = {
@@ -45,6 +58,7 @@ export const apiClient = {
   post: <T>(path: string, body?: unknown) =>
     request<T>(path, {
       method: "POST",
-      body: body ? JSON.stringify(body) : undefined,
+      body: body === undefined ? undefined : JSON.stringify(body),
     }),
+  delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
 };
