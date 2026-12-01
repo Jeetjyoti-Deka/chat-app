@@ -90,6 +90,7 @@ Answers the "who owns closing" and "buffer full" questions above. Library in use
 | Client closes the tab / network error | read pump (`Read` errors) | returns |
 | Write error or 5 s timeout | write pump | returns. The timeout hard-closes the connection, so `Read` fails |
 | Slow consumer (buffer full) | `Enqueue`, on the *sender's* goroutine | `client.kick(4001, "slow consumer")` |
+| Peer silently gone (no FIN, no close frame) | ping ticker: no pong within 10 s | `Conn.CloseNow()`, so `Read` fails (see "Heartbeat" below) |
 | Server shutdown | `r.Context()` cancelled | `Read` fails (hard close; Phase 6 adds a proper `1001`) |
 
 `kick(code, reason)` is guarded by a `sync.Once` and runs `Conn.Close(code, reason)` **in a new goroutine**. `Close` can take up to 10 s (5 s to write the close frame, 5 s waiting for the peer's reply), and `Enqueue` runs on someone else's read pump, so it must never block.
@@ -99,11 +100,11 @@ Answers the "who owns closing" and "buffer full" questions above. Library in use
 Handler cleanup order, after `ReadPump` returns:
 
 1. `hub.RemoveClient(client)`, so no new frames are queued to this client.
-2. `cancel()` the connection context, so the write pump stops. Its per-write timeout context derives from this one, so a write in progress is interrupted too.
-3. Wait for the write pump to exit (WaitGroup / done channel), so no goroutine outlives its connection.
+2. `cancel()` the connection context, so the write pump and the ping ticker stop. Their per-write and per-ping timeout contexts derive from this one, so a write or ping in progress is interrupted too.
+3. Wait for the write pump and the ping ticker to exit (`sync.WaitGroup`), so no goroutine outlives its connection.
 4. `Conn.CloseNow()` as a safety net (a no-op if already closed).
 
-The pumps never touch the hub and never clean up. They return, or call `kick`.
+The pumps and the ping ticker never touch the hub and never clean up. They return, or close the connection (`kick`, `CloseNow`).
 
 **Close codes (server → client contract).** The 4000–4999 range is reserved for applications.
 
@@ -122,12 +123,24 @@ The pumps never touch the hub and never clean up. They return, or call `kick`.
 1. Back off exponentially with jitter (e.g. 0.5 s, 1 s, 2 s… capped at 30 s, ± random), so 10k clients kicked by a deploy don't all reconnect at once.
 2. **Open the socket first**, then for each room fetch `GET /rooms/{id}/messages?after=<lastSeq>`. Fetching first would lose any message committed between the fetch and the connect. Connecting first can only produce duplicates, and the client drops anything with `seq <= lastSeq`. Duplicates are harmless; gaps are not.
 
-**Known gap: silently dead connections.** If the network drops without a FIN/RST, neither side gets an error. Browsers answer server pings but don't expose them to JS. Fix: server-side heartbeat with `Conn.Ping(ctx)` on a ticker (it only completes while the read pump is reading). This is required anyway before Phase 5, because the ALB drops idle connections after 60 s by default. Deferred for now.
+### 3.2 Heartbeat (decided and built, 2026-12-01)
+
+**Problem.** If a peer disappears without a FIN/RST (Wi-Fi drops, laptop sleeps, a NAT or load balancer forgets the connection), no close frame arrives and `Read` blocks forever. The client stays in the hub, its buffer slowly fills, and nobody notices. Separately, the AWS ALB (and many NATs) drop connections that are idle for 60 s by default, so a quiet chat would be cut off for no reason. A clean close (tab closed, logout) is *not* this case: it sends a close frame and `Read` returns at once.
+
+**Design.** The server pings every connection on a ticker; a missing pong means the peer is gone.
+
+- **Interval 20 s, pong timeout 10 s** (`defaultPingInterval`, `defaultPongTimeout` in `realtime/client.go`). 20 s keeps traffic well inside the 60 s idle limit. Worst-case detection of a dead peer is 20 + 10 = **30 s**.
+- **Its own goroutine per connection** (`Client.PingTicker`, started by `Hub.Serve` next to `WritePump`). Not a ticker case inside `WritePump`: `Ping` blocks until the pong arrives (up to 10 s), which would hold up every queued frame for that client. Cost: a third goroutine per connection (a few KB of stack; Phase 4 measures it). Pinging while `WritePump` writes is safe because `coder/websocket` serializes frame writes internally.
+- **On failure: `Conn.CloseNow()`, then return.** `Ping` returning an error does **not** close the connection in `coder/websocket` (`conn.go`, `ping`: it only returns `failed to wait for pong`), so without the close the dead connection would stay registered with no heartbeat at all. `CloseNow` makes the blocked `Read` fail, so cleanup goes through the same path as every other trigger. No close handshake: the peer is unreachable, so `Close` would only wait out its timeouts. The client, if it ever sees anything, sees `1006` and reconnects.
+- **Pongs need a reader.** `Ping` only completes while something is calling `Read` on the connection, because the pong is processed by the reader. `ReadPump` always is.
+- **Client side: nothing to do.** Browsers answer pings automatically and don't expose them to JS.
+- **Timings live on the `Hub`** (`pingInterval`, `pongTimeout`, set from the defaults in `New`), not in package variables, so tests can shorten them on their own hub without racing goroutines from other tests.
 
 ## 4. Proof
 
 - [x] Integration test against real Postgres: concurrent sends to one room produce `seq` 1..N with no gaps or duplicates.
 - [x] Test: resending the same `clientMsgId` returns the same `seq`, and `last_seq` does not move.
 - [x] Outbound path tests (`httptest` server + `websocket.Dial`, run with `-race`): an enqueued frame is delivered; two tabs for the same user both receive it; a client that never reads gets kicked (`Enqueue` returns false, the client is removed from the hub, the connection is closed); after a client disconnects, the hub no longer has it and no pump goroutine leaks.
-- [ ] Test: disconnect, send messages from another client, reconnect with `after=lastSeq`, and get exactly the missed ones.
-- [ ] README section.
+- [x] Test: disconnect, send messages from another client, reconnect with `after=lastSeq`, and get exactly the missed ones (`TestReconnectCatchUp`, end to end through real HTTP and WebSocket).
+- [x] Heartbeat tests (`-race`, 100 ms timings): a client that answers pings survives several cycles; a client that stops answering is detected and removed within interval + timeout, and `Serve` returns, so no goroutine leaks.
+- [x] README section.

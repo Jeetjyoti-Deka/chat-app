@@ -27,6 +27,13 @@ with code `4001` instead of blocking the sender or dropping frames. That is
 safe only because of gap-free `seq`: the client reconnects and catches up.
 → [`docs/phase-1-design.md`](docs/phase-1-design.md) §3.1
 
+**Dead connections are found by heartbeat.** A peer that vanishes without
+closing (Wi-Fi drop, sleeping laptop, a NAT forgetting the connection) never
+makes `Read` fail. The server pings every connection every 20 s; no pong
+within 10 s closes it, so cleanup runs as usual. The pings also keep quiet
+connections under the load balancer's 60 s idle limit.
+→ [`docs/phase-1-design.md`](docs/phase-1-design.md) §3.2
+
 **The server is the source of truth.** The sender comes from the session
 cookie and the timestamp from the database, never from the client.
 
@@ -38,6 +45,12 @@ Integration tests run against a real Postgres (`chat_test`), with `-race`:
 - Re-sending the same `clientMsgId` returns the original `seq`, and `last_seq` does not move.
 - WebSocket outbound path: delivery, multiple tabs per user, slow-client kick,
   and cleanup with no leaked goroutines.
+- Reconnect catch-up, end to end (real signup, cookies, WebSocket and history
+  endpoint): a client that disconnects, misses messages, reconnects first and
+  then fetches `?after=lastSeq` gets exactly the missed messages, with no gap.
+- Heartbeat: the server pings every connection every 20 s. A client that stops
+  answering (a peer gone without a FIN) is detected within interval + pong
+  timeout and removed from the hub; a responsive client is never dropped.
 
 ## API (Phase 1)
 
