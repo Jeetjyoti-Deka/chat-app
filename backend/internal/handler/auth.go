@@ -12,6 +12,7 @@ import (
 	"github.com/Jeetjyoti-Deka/chat-app/backend/internal/store"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -92,7 +93,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auth.SetSessionCookie(w, tokenStr, expiry)
+	auth.SetSessionCookie(w, tokenStr, expiry, h.cfg.CookieSecure)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -128,6 +129,19 @@ func (h *Handler) Signup(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 	if err != nil {
+		var pgErr *pgconn.PgError
+
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			switch pgErr.ConstraintName {
+			case "users_email_key":
+				http.Error(w, "Email already exists", http.StatusConflict)
+			case "users_username_key":
+				http.Error(w, "Username already exists", http.StatusConflict)
+			default:
+				http.Error(w, "Conflict", http.StatusConflict)
+			}
+			return
+		}
 		h.logger.Error("error creating user", "err", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return

@@ -134,14 +134,14 @@ func GenerateSessionToken() (string, []byte, error) {
 	return token, tokenHash[:], nil
 }
 
-func SetSessionCookie(w http.ResponseWriter, token string, expiresAt time.Time) {
+func SetSessionCookie(w http.ResponseWriter, token string, expiresAt time.Time, secure bool) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     "session_id",
 		Value:    token,
 		Path:     "/",
 		Expires:  expiresAt,
 		HttpOnly: true,
-		Secure:   true, // HTTPS only; use false for local HTTP development
+		Secure:   secure, // HTTPS only; use false for local HTTP development
 		SameSite: http.SameSiteLaxMode,
 	})
 }

@@ -164,7 +164,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	mux.Handle("GET /rooms/{room_id}/messages", hnd.AuthMiddleware(http.HandlerFunc(hnd.GetMessages)))
 	mux.Handle("GET /ws", hnd.AuthMiddleware(http.HandlerFunc(hnd.UpgradeWS)))
 
-	// TLS because the session cookie is always Secure, and a cookie jar
+	// TLS so the test also works with COOKIE_SECURE=true: a cookie jar
 	// won't send a Secure cookie over plain HTTP.
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
