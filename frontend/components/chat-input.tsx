@@ -10,7 +10,7 @@ export function ChatInput({ roomId }: { roomId: string }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const { sendMessage } = useChat();
+  const { sendMessage, notifyTyping } = useChat();
 
   useEffect(() => {
     if (textareaRef.current) {
@@ -53,6 +53,8 @@ export function ChatInput({ roomId }: { roomId: string }) {
           onChange={(e) => {
             setMessage(e.target.value);
             setError(null);
+            // Clearing the box isn't typing.
+            if (e.target.value.trim()) notifyTyping(roomId);
           }}
           onKeyDown={handleKeyDown}
           placeholder="Type a message... (Enter to send)"

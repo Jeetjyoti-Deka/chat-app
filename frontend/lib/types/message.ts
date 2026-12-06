@@ -24,6 +24,23 @@ export type SendFrame = {
   };
 };
 
+// Client -> server: "I am typing in this room". Fire-and-forget: no ack, never
+// stored, never resent after a reconnect. There is no "stopped typing" frame:
+// the client throttles how often it sends, and receivers expire the indicator.
+export type TypingFrame = {
+  type: "typing";
+  payload: { roomId: string };
+};
+
+export type ClientFrame = SendFrame | TypingFrame;
+
+// Server -> client, to the other members' connections (not the typer's own
+// tabs). senderId comes from the session, like a message's.
+export type TypingPayload = {
+  roomId: string;
+  senderId: string;
+};
+
 export type AckPayload = {
   clientMsgId: string;
   roomId: string;
@@ -43,7 +60,8 @@ export type ErrorPayload = {
 export type ServerFrame =
   | { type: "message"; payload: ChatMessage } // to every member connection except the sending tab
   | { type: "ack"; payload: AckPayload } // to the sending tab, after the transaction commits
-  | { type: "error"; payload: ErrorPayload };
+  | { type: "error"; payload: ErrorPayload }
+  | { type: "typing"; payload: TypingPayload }; // ephemeral, see TypingFrame
 
 // A message the user sent that has no seq yet. Lives only in the client.
 export type PendingMessage = {

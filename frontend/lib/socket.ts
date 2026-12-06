@@ -9,7 +9,7 @@
 
 import { usersApi } from "./api/users";
 import { API_URL, ApiError } from "./api/client";
-import type { SendFrame, ServerFrame } from "./types/message";
+import type { ClientFrame, ServerFrame } from "./types/message";
 
 export const WS_URL =
   process.env.NEXT_PUBLIC_WS_URL ||
@@ -58,10 +58,10 @@ export class ChatSocket {
     this.handlers.onStatus("closed");
   }
 
-  // Returns false if the socket isn't open. The caller keeps the message as
-  // pending and resends it after the next open (same clientMsgId, so the
-  // server never stores it twice).
-  send(frame: SendFrame): boolean {
+  // Returns false if the socket isn't open. For a `send`, the caller keeps the
+  // message as pending and resends it after the next open (same clientMsgId,
+  // so the server never stores it twice). A `typing` frame is just dropped.
+  send(frame: ClientFrame): boolean {
     if (this.ws?.readyState !== WebSocket.OPEN) return false;
     this.ws.send(JSON.stringify(frame));
     return true;

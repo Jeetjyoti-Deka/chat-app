@@ -3,6 +3,7 @@
 import { ChatHeader } from "@/components/chat-header";
 import { ChatInput } from "@/components/chat-input";
 import { Message } from "@/components/message";
+import { TypingIndicator } from "@/components/typing-indicator";
 import { useChat } from "@/contexts/chat-context";
 import { useRooms } from "@/contexts/room-context";
 import { useUser } from "@/contexts/user-context";
@@ -10,7 +11,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 
 export default function ChatPage() {
   const scrollAreaRef = useRef<HTMLDivElement>(null);
-  const { roomState, pendingFor, openRoom, loadOlder } = useChat();
+  const { roomState, pendingFor, openRoom, loadOlder, typingIn } = useChat();
   const { roomsLoading, activeRoom, activeRoomId, markRead } = useRooms();
   const { currentUser, userLoading } = useUser();
 
@@ -122,6 +123,14 @@ export default function ChatPage() {
           <Message key={p.clientMsgId} kind="pending" message={p} />
         ))}
       </div>
+
+      <TypingIndicator
+        username={
+          typingIn(activeRoom.roomId).includes(activeRoom.otherUser.id)
+            ? activeRoom.otherUser.username
+            : null
+        }
+      />
 
       <div className="border-t border-border bg-card p-6">
         <ChatInput roomId={activeRoom.roomId} />
