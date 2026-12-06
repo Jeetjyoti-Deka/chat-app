@@ -18,13 +18,15 @@ const slowConsumerCode websocket.StatusCode = 4001
 // so tests can shorten them per hub without racing other connections.
 const defaultPingInterval = 20 * time.Second
 const defaultPongTimeout = 10 * time.Second
+const defaultTypingMinInterval = 1 * time.Second
 
 type Client struct {
-	UserID   uuid.UUID
-	Conn     *websocket.Conn
-	send     chan []byte
-	Hub      *Hub
-	kickOnce sync.Once
+	UserID         uuid.UUID
+	Conn           *websocket.Conn
+	send           chan []byte
+	Hub            *Hub
+	kickOnce       sync.Once
+	lastTypingTime time.Time
 }
 
 func NewClient(userID uuid.UUID, conn *websocket.Conn, h *Hub) *Client {
@@ -57,6 +59,13 @@ func (c *Client) ReadPump(ctx context.Context) {
 				return
 			}
 			c.Hub.handleSend(ctx, c, sendPayload)
+		case TypingMessageType:
+			var typingMessagePayload TypingMessagePayload
+			if err := json.Unmarshal(incEnvelope.Payload, &typingMessagePayload); err != nil {
+				c.Hub.logger.Warn("decode typing payload", "user_id", c.UserID, "err", err)
+				return
+			}
+			c.Hub.handleTyping(ctx, c, typingMessagePayload)
 
 		default:
 			c.Hub.logger.Debug("unknown message type", "user_id", c.UserID, "type", incEnvelope.Type)

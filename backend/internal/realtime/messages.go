@@ -12,10 +12,11 @@ import (
 type MessageType string
 
 const (
-	SendMessageType  MessageType = "send"
-	AckMessageType   MessageType = "ack"
-	ErrorMessageType MessageType = "error"
-	MsgMessageType   MessageType = "message"
+	SendMessageType   MessageType = "send"
+	AckMessageType    MessageType = "ack"
+	ErrorMessageType  MessageType = "error"
+	MsgMessageType    MessageType = "message"
+	TypingMessageType MessageType = "typing"
 )
 
 type MessageService interface {
@@ -44,6 +45,15 @@ type SendMessagePayload struct {
 	RoomID      string `json:"roomId"`
 	ClientMsgID string `json:"clientMsgId"`
 	Text        string `json:"text"`
+}
+
+type TypingMessagePayload struct {
+	RoomID string `json:"roomId"`
+}
+
+type TypingMessage struct {
+	RoomID   string `json:"roomId"`
+	SenderID string `json:"senderId"`
 }
 
 type ChatMessage struct {

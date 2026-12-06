@@ -22,21 +22,23 @@ const (
 )
 
 type Hub struct {
-	mu           sync.RWMutex
-	Clients      map[uuid.UUID]map[*Client]struct{}
-	MsgService   MessageService
-	logger       *slog.Logger
-	pingInterval time.Duration
-	pongTimeout  time.Duration
+	mu                sync.RWMutex
+	Clients           map[uuid.UUID]map[*Client]struct{}
+	MsgService        MessageService
+	logger            *slog.Logger
+	pingInterval      time.Duration
+	pongTimeout       time.Duration
+	typingMinInterval time.Duration
 }
 
 func New(msgService MessageService, logger *slog.Logger) *Hub {
 	return &Hub{
-		Clients:      map[uuid.UUID]map[*Client]struct{}{},
-		MsgService:   msgService,
-		logger:       logger,
-		pingInterval: defaultPingInterval,
-		pongTimeout:  defaultPongTimeout,
+		Clients:           map[uuid.UUID]map[*Client]struct{}{},
+		MsgService:        msgService,
+		logger:            logger,
+		pingInterval:      defaultPingInterval,
+		pongTimeout:       defaultPongTimeout,
+		typingMinInterval: defaultTypingMinInterval,
 	}
 }
 
@@ -190,6 +192,58 @@ func (h *Hub) handleSend(ctx context.Context, from *Client, p SendMessagePayload
 			if c == from {
 				continue // the sending tab already got the ack
 			}
+			c.Enqueue(frame)
+		}
+	}
+}
+
+func (h *Hub) handleTyping(ctx context.Context, from *Client, payload TypingMessagePayload) {
+	now := time.Now()
+	if now.Sub(from.lastTypingTime) < h.typingMinInterval {
+		return
+	}
+	from.lastTypingTime = now
+
+	roomID, err := uuid.Parse(payload.RoomID)
+	if err != nil {
+		h.sendError(from, ErrCodeInvalidPayload, "roomId must be a UUID", "")
+		return
+	}
+
+	opCtx, cancel := context.WithTimeout(ctx, 1*time.Second)
+	defer cancel()
+	memberIDs, err := h.MsgService.RoomMemberIDs(opCtx, roomID)
+	if err != nil {
+		h.logger.Error("room member ids", "room_id", roomID, "err", err)
+		return
+	}
+
+	isMember := false
+	for _, id := range memberIDs {
+		if id == from.UserID {
+			isMember = true
+		}
+	}
+	if !isMember {
+		h.sendError(from, ErrCodeNotMember, "not a member of this room", "")
+		return
+	}
+
+	frame, err := encodeFrame(TypingMessageType, TypingMessage{
+		RoomID:   payload.RoomID,
+		SenderID: from.UserID.String(),
+	})
+	if err != nil {
+		h.logger.Error("error encoding frame", "err", err)
+		return
+	}
+
+	for _, id := range memberIDs {
+		if id == from.UserID {
+			continue // no need to show clients of the same user that he is typing
+		}
+		clients := h.GetClients(id)
+		for _, c := range clients {
 			c.Enqueue(frame)
 		}
 	}
