@@ -1,0 +1,8 @@
+# API_HOST (and APP_HOST, once the frontend is added) come from deploy/.env.
+# With a real domain Caddy gets a Let's Encrypt certificate and renews it;
+# with *.localhost it signs one with its own local CA instead.
+# WebSocket upgrades on /ws are proxied with no extra config.
+
+{$API_HOST} {
+	reverse_proxy server:8080
+}

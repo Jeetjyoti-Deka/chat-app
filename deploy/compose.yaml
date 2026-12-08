@@ -1,0 +1,78 @@
+# Production stack (docs/phase-5a-deploy-design.md). The same file runs locally:
+#   cp .env.example .env
+#   docker compose up -d --build
+#   docker compose run --rm migrate up
+# Only Caddy publishes ports. Postgres and the Go server are reachable only on
+# the internal network that Compose creates for this project.
+
+name: chat
+
+# Built once here, used by the server and by migrate.
+x-database-url: &database_url postgres://chat:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@postgres:5432/chat?sslmode=disable
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80" # HTTP-01 challenge and redirect to HTTPS
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      APP_HOST: ${APP_HOST:?set APP_HOST in deploy/.env}
+      API_HOST: ${API_HOST:?set API_HOST in deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates live here. Must survive restarts: Let's Encrypt allows only
+      # 5 certificates per week for the same hostnames.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - server
+
+  server:
+    # Locally built; on EC2, SERVER_IMAGE is the ECR image for the commit being deployed.
+    image: ${SERVER_IMAGE:-chat-server:local}
+    build:
+      context: ../backend
+      target: server
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *database_url
+      ALLOWED_ORIGINS: https://${APP_HOST}
+      COOKIE_SECURE: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # One-off: `docker compose run --rm migrate up`. The profile keeps it out of `up`.
+  migrate:
+    image: ${MIGRATE_IMAGE:-chat-migrate:local}
+    build:
+      context: ../backend
+      target: migrate
+    profiles: [tools]
+    entrypoint: ["migrate", "-path", "/migrations", "-database", *database_url]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: chat
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: chat
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chat -d chat"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
