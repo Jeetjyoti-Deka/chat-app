@@ -1,0 +1,269 @@
+# Phase 5a: First public deploy on one EC2 instance
+
+Status: **accepted** (2026-12-04). All recommended options chosen (§13). Implementation starts later.
+
+**This is a portfolio project, not a service that stays up.** The AWS resources run only during a session: Jeet starts the instance before testing (e.g. before a push to `main`) and stops it afterwards. §11 describes how that works and what it changes.
+
+**Goal:** put the Phase 1 app on the public internet at the lowest cost, using parts that carry over to the Phase 5 setup (ECS Fargate, RDS, ALB) instead of being thrown away.
+
+**Ownership:** this phase is mostly boilerplate (Dockerfiles, compose, Caddyfile, Terraform, GitHub Actions). Claude writes it and walks Jeet through every line. Jeet makes every choice in this doc and must be able to explain each one without notes.
+
+**Done when:**
+- `https://app.<domain>` serves the frontend. Two browsers on different networks can sign up, chat live over `wss://`, reload, and see history.
+- A push to `main` runs the tests and, if the instance is on, deploys with no manual steps. If it is off, the next start comes up on that version (§11).
+- One command starts the whole thing and one command stops it (§11).
+- A backup has been restored into a scratch database at least once.
+- The README has a deploy section with a diagram and the real monthly cost.
+
+---
+
+## 1. What runs on the box
+
+One EC2 instance running Docker Compose with four containers:
+
+```
+                 Internet
+                    │  :443 (and :80 → redirect)
+             ┌──────▼──────┐
+             │    Caddy    │  TLS (Let's Encrypt), reverse proxy
+             └──┬───────┬──┘
+  app.<domain>  │       │  api.<domain>
+         ┌──────▼──┐ ┌──▼───────┐
+         │ Next.js │ │ Go server│── /ws upgrades pass straight through
+         │  :3000  │ │  :8080   │
+         └─────────┘ └────┬─────┘
+                          │ compose network only (no published port)
+                     ┌────▼─────┐
+                     │ Postgres │── data on the EBS root volume
+                     └──────────┘
+```
+
+- Only Caddy publishes ports (80 and 443). Postgres, the Go server and Next.js are reachable only on the internal Docker network.
+- **Why containers on one box, and not install-everything-on-the-host:** the same images later run on ECS unchanged. Only Postgres moves (to RDS), and that is just a different `DATABASE_URL`.
+
+### Why two subdomains and not one domain with paths
+
+Phase 0 §6 already chose `app.x.com` + `api.x.com`. Two reasons:
+1. **Same site, so `SameSite=Lax` works.** The two subdomains share a registrable domain, so the browser sends the session cookie on `fetch(..., {credentials: "include"})` and on the WebSocket handshake. No `SameSite=None`, no CSRF tokens.
+2. **No route collisions.** The API has `/login`, `/signup` and `/rooms`, and the frontend probably has pages with the same paths. Path-prefixing the API (`/api/...`) would mean changing every backend route or adding prefix-stripping in the proxy, for no gain.
+
+**Decision A: domain.** Options:
+- **Buy a cheap domain** (about $10–15 a year, e.g. Cloudflare Registrar or Porkbun). Recommended: you need one for the portfolio anyway, and it works the same way in Phase 5.
+- **Free hostname from an IP** (`sslip.io`, `nip.io`) or **DuckDNS**. Costs nothing, but check whether the domain is on the [Public Suffix List](https://publicsuffix.org/). If it is, `app.` and `api.` count as *different sites*, and the `Lax` cookie stops being sent. That would break auth.
+- **Route 53** for DNS costs $0.50 a month per hosted zone. You don't need it if the registrar provides DNS.
+
+---
+
+## 2. TLS and the reverse proxy
+
+| Option | For | Against |
+|---|---|---|
+| **Caddy** (recommended) | Automatic Let's Encrypt certificates and renewal; WebSocket proxying works with no extra config; a Caddyfile is about 10 lines | One more container |
+| nginx + certbot | Very common; you may be asked about it | Renewal cron, explicit `Upgrade`/`Connection` headers for WebSockets, more config to get wrong |
+| ALB + ACM certificate | What Phase 5 uses; certificates are free | ALB costs about $16–20 a month minimum, which is more than the instance. Wasteful for one box |
+
+Things to know for the interview, whatever the choice:
+- WebSocket upgrades are an HTTP/1.1 `GET` with `Upgrade: websocket`. The proxy must forward that header and then pipe bytes in both directions. Caddy does this automatically.
+- **Idle timeouts.** Proxies close idle connections. The server ping every 20 s (Phase 1 §3.2) keeps the socket busy, so this doesn't bite. Same story with the ALB's 60 s idle timeout in Phase 5.
+- Restarting Caddy drops every WebSocket. Clients reconnect and catch up with `?after=` (Phase 1 §4). This is the guarantee from Phase 2 doing its job.
+
+---
+
+## 3. Instance
+
+**Decision B: instance size and architecture.**
+- **`t4g.small`** (ARM/Graviton, 2 vCPU, 2 GB) — recommended. About 20% cheaper than the x86 equivalent. 2 GB fits Postgres, Next.js, Go and Caddy with room to spare.
+- `t4g.micro` (1 GB) is half the price but tight once Next.js and Postgres are both warm. Add swap if you try it.
+- ARM means the images must be built for `linux/arm64`. GitHub provides free ARM runners for public repos (`ubuntu-24.04-arm`), so CI builds natively, without QEMU emulation.
+
+Don't build images on the box. A Next.js build can use more than 1 GB of memory, and the build tools have no business on a production machine. CI builds, the box only pulls.
+
+**Storage:** a 20 GB `gp3` root volume holds the OS, the images and the Postgres data.
+
+**Decision C: region.** Choose the one nearest to you and your likely users (e.g. `ap-south-1`, Mumbai). Prices vary a little by region.
+
+**Elastic IP:** a fixed public address so DNS doesn't change when the instance stops and starts. AWS charges for every public IPv4 address (about $3.60 a month), whether elastic or not.
+
+---
+
+## 4. Postgres on the box (and backups)
+
+Running Postgres yourself instead of RDS saves about $15+ a month. Costs you take on:
+- **Backups.** Postgres data lives on the EBS volume. If the volume dies or you `docker compose down -v` by mistake, all data is gone.
+- **Upgrades and tuning** are on you (not a concern at this scale).
+
+**Decision D: backups.**
+- **EBS snapshots** through Data Lifecycle Manager: daily, keep 7. Recommended. No code, and snapshots are incremental, so they are cheap. They are *crash-consistent*: restoring one is like recovering from a power cut, which Postgres's WAL is designed to survive.
+- **`pg_dump` to S3** with a cron job: a logical backup you can restore anywhere, including into RDS later. More moving parts.
+- Both, if you want the RDS migration path ready.
+
+The "done when" includes **restoring a backup once**. A backup that has never been restored is a guess.
+
+---
+
+## 5. Images and how a deploy happens
+
+### Images
+- **Backend:** multi-stage build. Stage 1 runs `go build` with `CGO_ENABLED=0`. Stage 2 is `gcr.io/distroless/static` with only the binary: no shell, no package manager, a few MB in size, and almost nothing to attack.
+- **Frontend:** Next.js `output: "standalone"`, which copies only the files the server needs. Runs on `node:<lts>-alpine`.
+  - **Gotcha:** `NEXT_PUBLIC_API_URL` is inlined into the JavaScript bundle **at build time**, not read at runtime. CI has to pass it as a build argument (`https://api.<domain>`). Changing it means rebuilding the image.
+- **Migrations:** the official `migrate/migrate` image with `backend/migrations` mounted (or copied into a small image). It runs as a one-off container before the new server starts.
+
+### Registry
+**Decision E:**
+- **ECR** (recommended): stays inside AWS. The instance pulls using its IAM role, so no registry password lives on the box. Storage costs a few cents a month.
+- **GHCR:** free for public images, simpler from GitHub Actions, but the box needs a token to pull private images.
+
+### Deploy trigger
+**Decision F:**
+- **SSM Run Command** (recommended): GitHub Actions authenticates to AWS with **OIDC** (no long-lived AWS keys stored in GitHub), then tells the instance through Systems Manager to run the deploy script. **Port 22 stays closed.** You get into the box with SSM Session Manager instead of SSH.
+- **SSH from Actions:** simpler to understand, but port 22 must be open to GitHub's IP ranges (effectively the whole internet), and a private key lives in GitHub secrets.
+
+### The deploy script (on the box)
+1. Pull the new images (tagged with the git SHA, never `latest`, so you always know what is running and can roll back to a previous SHA).
+2. Run migrations: `docker compose run --rm migrate up`. If they fail, stop here, and the old version keeps running.
+3. `docker compose up -d` recreates only the containers whose image changed.
+
+**Downtime:** a few seconds while the Go container restarts. Every open socket drops, clients reconnect and catch up. Zero-downtime deploys need two instances behind a load balancer, which is Phase 5.
+
+**Migrations must stay backwards compatible** (expand, then contract): during the gap between step 2 and step 3, the *old* code runs against the *new* schema. Never drop or rename a column in the same deploy as the code that stops using it.
+
+---
+
+## 6. Secrets and config
+
+The server reads everything from environment variables (`internal/config`). Production values:
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | `postgres://chat:<password>@postgres:5432/chat?sslmode=disable` (plain text inside the Docker network) |
+| `ALLOWED_ORIGINS` | `https://app.<domain>` (used by CORS and the WebSocket Origin check) |
+| `COOKIE_SECURE` | `true` |
+| `SESSION_TTL` | `720h` |
+
+**Decision G: where the Postgres password lives.**
+- **SSM Parameter Store `SecureString`** (recommended): free on the standard tier, encrypted with KMS, readable only by the instance's IAM role. The deploy script reads it and writes the `.env` file for compose.
+- **An `.env` file you create on the box by hand:** fine to start with, but the secret is then only on that one disk and in your memory.
+- Secrets Manager: about $0.40 per secret per month, and its main feature (automatic rotation) isn't needed here.
+
+---
+
+## 7. Infrastructure as code
+
+**Decision H:**
+- **Terraform** (recommended): VPC (the default one is fine), security group (80/443 in, nothing else), instance with an IAM role (SSM, ECR pull, Parameter Store read), Elastic IP, ECR repositories, the DLM backup policy, and the GitHub OIDC role. Roughly 150 lines. This is the AWS learning this project exists for, and Phase 5 extends the same code.
+- **Console clicks first**, then Terraform: faster the first time, but it can't be reproduced or reviewed, and you would end up doing the work twice.
+
+Terraform state: an S3 bucket (with native S3 locking) costs pennies. A local state file works too, but losing it means Terraform no longer knows what it created.
+
+The box itself is set up by **user data** (cloud-init) on first boot: install Docker and the compose plugin, create the app directory, enable the SSM agent (preinstalled on Amazon Linux 2023).
+
+---
+
+## 8. CI
+
+Two jobs in GitHub Actions:
+1. **On every push and pull request:** `go vet`, `staticcheck`, `go test -race ./...` against a Postgres service container (migrated with `golang-migrate`); frontend `pnpm lint` and `pnpm build`.
+2. **On push to `main`, after job 1 passes:** build both images for `arm64`, push them to the registry, record the SHA as the version to run, then deploy (§5) **only if the instance is running** (§11).
+
+Get job 1 green before writing job 2.
+
+---
+
+## 9. Logs and monitoring
+
+**Decision I:**
+- **Docker `json-file` driver with rotation** (`max-size`, `max-file`): free, read with `docker compose logs` over Session Manager. Enough for a portfolio project.
+- **`awslogs` driver to CloudWatch Logs:** searchable from the console, and you can query the `slog` JSON fields with Logs Insights. A few cents to a few dollars a month at this volume. Good practice for Phase 5, where ECS uses it anyway.
+
+A minimal alarm worth having either way: a CloudWatch alarm on the EC2 status check that emails you.
+
+---
+
+## 10. Cost estimate (to replace with real numbers once running)
+
+The instance runs only during sessions (§11). The estimate assumes about 40 hours a month.
+
+| Item | Always on (for comparison) | Our usage (~40 h/month) |
+|---|---|---|
+| `t4g.small` on demand (~$0.017/h) | ~$12 | ~$0.70 |
+| 20 GB gp3 (billed even when stopped) | ~$1.60 | ~$1.60 |
+| Public IPv4 (Elastic IP; billed even when stopped) | ~$3.60 | ~$3.60 |
+| EBS snapshots (7 daily, incremental) | < $1 | < $1 |
+| ECR, Parameter Store, S3 state | < $0.50 | < $0.50 |
+| Data transfer out (first 100 GB free) | ~$0 | ~$0 |
+| Domain | ~$1 (yearly fee spread out) | ~$1 |
+| **Total** | **about $19–20** | **about $7–8** |
+
+Prices are approximate for `us-east-1`. Check them for your region with the AWS Pricing Calculator before writing the README. With the instance mostly stopped, the **Elastic IP is the biggest cost**; §11 explains why it's still worth paying for.
+
+**Credits:** new AWS accounts currently get sign-up credits and a free plan for the first months. Check what your account actually received under *Billing → Credits*. At about $7–8 a month, $100 lasts more than a year. **Set up an AWS Budget alert (e.g. at $10 and $25) before creating anything.** This is free and is the first thing to do in the account.
+
+---
+
+## 11. Running only when needed (start/stop)
+
+Only the instance is turned on and off. Everything else (EBS volume, Elastic IP, ECR, Parameter Store, snapshots, Terraform state) stays, because together it costs a few dollars a month and keeps each start quick and identical.
+
+**Why stop the instance and not `terraform destroy` everything:** destroying would also delete the database volume (or need snapshot/restore on every session), change the IP, and trigger a fresh TLS certificate each time. Stopping keeps the disk, so Postgres data and Caddy's certificates survive, and a start takes about a minute.
+
+### The commands
+- **`make aws-up`:** `aws ec2 start-instances`, wait until the instance is running and its SSM agent is online, then print the URL.
+- **`make aws-down`:** `aws ec2 stop-instances`, wait until it is stopped.
+
+They run from your machine with your own AWS credentials. Terraform is only for creating or changing infrastructure, not for daily on/off.
+
+### What happens on start
+- Docker starts on boot, and the containers come back on their own (`restart: unless-stopped`).
+- A **systemd unit runs the deploy script on boot.** The script reads the version to run from Parameter Store (`/chat/deploy/image-tag`, written by CI). So if you pushed to `main` while the instance was off, it comes up on that version, not the old one.
+
+### What this changes in CI
+CI job 2 always builds and pushes the images and writes the SHA to Parameter Store. Then it checks the instance state:
+- **Running:** deploy through SSM as in §5.
+- **Stopped:** skip the deploy step, without failing the run, and leave a note in the job summary. The next start picks up the new version.
+
+CI never starts the instance. Turning it on is always a choice you make.
+
+### Things to know
+- **Keep the Elastic IP while stopped.** Without it, the instance gets a new public IP on every start and DNS would have to be updated each time (and wait for caches to expire). It costs about $3.60 a month. That's the price of a stable address.
+- **Caddy's certificate must persist** (a named volume for its `/data` directory). Let's Encrypt allows only 5 certificates for the same set of hostnames per week. Requesting a fresh one on every start would hit that limit.
+- **Daily snapshots still run** while the instance is stopped. They are incremental, so unchanged days cost almost nothing.
+- **Safety net for forgetting `aws-down`:** a CloudWatch alarm on the instance, *CPU below 2% for 1 hour → stop instance*. The stop action is built into EC2 alarms; the alarm costs about $0.10 a month. Plus the budget alert from §10.
+- **The public link is down most of the time.** The README should say so (e.g. "live demo available on request"), and include a short screen recording so a reader can see it working without the instance being on.
+
+---
+
+## 12. Things this deploy does not handle (on purpose)
+
+Interviewers will ask "what happens if…", so know the answers:
+- **The instance dies:** the site is down until it is replaced. Data survives if the EBS volume survives, and at most a day is lost if you restore a snapshot. Fix: Phase 5 (RDS Multi-AZ, several ECS tasks).
+- **Deploys drop all sockets:** see §5. Fix: two instances behind a load balancer, plus draining WebSockets on shutdown (Phase 6; `main.go` notes that `Shutdown` does not close hijacked connections).
+- **One box caps concurrent connections:** finding that cap is Phase 4.
+- **No rate limiting yet:** signup and login can be hammered. Phase 6 adds `go-rate-limiter`.
+
+---
+
+## 13. Decisions (accepted 2026-12-04)
+
+| | Decision | Chosen |
+|---|---|---|
+| A | Domain | Buy a cheap domain; DNS at the registrar |
+| B | Instance | `t4g.small`, ARM, 20 GB gp3 |
+| C | Region | Nearest to you |
+| D | Backups | Daily EBS snapshots through DLM, keep 7 |
+| E | Registry | ECR |
+| F | Deploy trigger | GitHub OIDC → SSM Run Command, port 22 closed |
+| G | Secrets | SSM Parameter Store `SecureString` |
+| H | Infrastructure | Terraform from the start, state in S3 |
+| I | Logs | `json-file` with rotation now, CloudWatch in Phase 5 |
+
+## Build order
+
+1. AWS account: budget alert, then an IAM user/SSO for yourself (not the root user).
+2. Backend Dockerfile + production compose + Caddyfile; run the whole stack locally with `docker compose`.
+3. Frontend Dockerfile (`output: "standalone"`).
+4. CI job 1 (tests).
+5. Terraform (including the idle-stop alarm); boot the instance; deploy by hand once through SSM.
+6. `make aws-up` / `make aws-down` and the deploy-on-boot systemd unit (§11).
+7. CI job 2 (build, push, record the SHA, deploy if running).
+8. Backup restore drill, README section, real cost.
