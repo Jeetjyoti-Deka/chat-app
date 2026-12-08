@@ -28,7 +28,18 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
+      - web
       - server
+
+  web:
+    # Locally built; on EC2, WEB_IMAGE is the ECR image for the commit being deployed.
+    image: ${WEB_IMAGE:-chat-web:local}
+    build:
+      context: ../frontend
+      args:
+        # Baked into the bundle at build time (see frontend/Dockerfile).
+        NEXT_PUBLIC_API_URL: https://${API_HOST}
+    restart: unless-stopped
 
   server:
     # Locally built; on EC2, SERVER_IMAGE is the ECR image for the commit being deployed.

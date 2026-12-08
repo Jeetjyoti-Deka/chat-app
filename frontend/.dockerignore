@@ -1,0 +1,10 @@
+# Installed and built inside the image; never copy the host's versions
+# (they may be for another OS/CPU).
+node_modules
+.next
+out
+*.tsbuildinfo
+# Keep env files out: NEXT_PUBLIC_API_URL comes only from the build arg.
+.env*
+Dockerfile
+.dockerignore

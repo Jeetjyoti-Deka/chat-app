@@ -1,3 +1,7 @@
-ignoredBuiltDependencies:
-  - sharp
-  - unrs-resolver
+# pnpm 11 fails the install on dependency build scripts that are neither allowed
+# nor denied. None of these need theirs: sharp and unrs-resolver ship prebuilt
+# binaries, and msw (pulled in by the shadcn CLI) is unused at runtime.
+allowBuilds:
+  msw: false
+  sharp: false
+  unrs-resolver: false
