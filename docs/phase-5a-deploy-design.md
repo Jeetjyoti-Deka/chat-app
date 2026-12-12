@@ -9,7 +9,7 @@ Status: **accepted** (2026-12-04). All recommended options chosen (§13). Implem
 **Ownership:** this phase is mostly boilerplate (Dockerfiles, compose, Caddyfile, Terraform, GitHub Actions). Claude writes it and walks Jeet through every line. Jeet makes every choice in this doc and must be able to explain each one without notes.
 
 **Done when:**
-- `https://app.<domain>` serves the frontend. Two browsers on different networks can sign up, chat live over `wss://`, reload, and see history.
+- `https://chat.jeetdev.com` serves the frontend. Two browsers on different networks can sign up, chat live over `wss://`, reload, and see history.
 - A push to `main` runs the tests and, if the instance is on, deploys with no manual steps. If it is off, the next start comes up on that version (§11).
 - One command starts the whole thing and one command stops it (§11).
 - A backup has been restored into a scratch database at least once.
@@ -27,7 +27,7 @@ One EC2 instance running Docker Compose with four containers:
              ┌──────▼──────┐
              │    Caddy    │  TLS (Let's Encrypt), reverse proxy
              └──┬───────┬──┘
-  app.<domain>  │       │  api.<domain>
+      chat.     │       │  api.chat.      (.jeetdev.com)
          ┌──────▼──┐ ┌──▼───────┐
          │ Next.js │ │ Go server│── /ws upgrades pass straight through
          │  :3000  │ │  :8080   │
@@ -43,7 +43,7 @@ One EC2 instance running Docker Compose with four containers:
 
 ### Why two subdomains and not one domain with paths
 
-Phase 0 §6 already chose `app.x.com` + `api.x.com`. Two reasons:
+Phase 0 §6 already chose two subdomains (`app.x.com` + `api.x.com`). With `jeetdev.com` they are **`chat.jeetdev.com`** (frontend) and **`api.chat.jeetdev.com`** (API), which leaves the root domain free for a portfolio site and mirrors the local `*.chat.localhost` setup. Two reasons for subdomains:
 1. **Same site, so `SameSite=Lax` works.** The two subdomains share a registrable domain, so the browser sends the session cookie on `fetch(..., {credentials: "include"})` and on the WebSocket handshake. No `SameSite=None`, no CSRF tokens.
 2. **No route collisions.** The API has `/login`, `/signup` and `/rooms`, and the frontend probably has pages with the same paths. Path-prefixing the API (`/api/...`) would mean changing every backend route or adding prefix-stripping in the proxy, for no gain.
 
@@ -51,6 +51,8 @@ Phase 0 §6 already chose `app.x.com` + `api.x.com`. Two reasons:
 - **Buy a cheap domain** (about $10–15 a year, e.g. Cloudflare Registrar or Porkbun). Recommended: you need one for the portfolio anyway, and it works the same way in Phase 5.
 - **Free hostname from an IP** (`sslip.io`, `nip.io`) or **DuckDNS**. Costs nothing, but check whether the domain is on the [Public Suffix List](https://publicsuffix.org/). If it is, `app.` and `api.` count as *different sites*, and the `Lax` cookie stops being sent. That would break auth.
 - **Route 53** for DNS costs $0.50 a month per hosted zone. You don't need it if the registrar provides DNS.
+
+**Chosen (2026-12-12):** `jeetdev.com`, bought at Cloudflare Registrar, DNS at Cloudflare. Both records are **DNS-only (grey cloud), not proxied**: Caddy gets its own Let's Encrypt certificates, and WebSockets reach the box directly with no Cloudflare timeouts in between.
 
 ---
 
@@ -80,9 +82,9 @@ Don't build images on the box. A Next.js build can use more than 1 GB of memory,
 
 **Storage:** a 20 GB `gp3` root volume holds the OS, the images and the Postgres data.
 
-**Decision C: region.** Choose the one nearest to you and your likely users (e.g. `ap-south-1`, Mumbai). Prices vary a little by region.
+**Decision C: region.** Choose the one nearest to you and your likely users. **Chosen: `ap-south-1` (Mumbai).**
 
-**Elastic IP:** a fixed public address so DNS doesn't change when the instance stops and starts. AWS charges for every public IPv4 address (about $3.60 a month), whether elastic or not.
+**Public IP: no Elastic IP (decision J).** AWS charges for every public IPv4 address, about $0.005 an hour. An Elastic IP is billed all month, even while the instance is stopped (about $3.60). An auto-assigned public IP is billed only while the instance runs (about $0.20 at 40 hours), but it changes on every start. Since the instance is off most of the time (§11), we take the auto-assigned IP and update DNS on every start. Caddy's certificates belong to the hostnames, not the IP, so a new IP does not trigger new certificates.
 
 ---
 
@@ -106,7 +108,7 @@ The "done when" includes **restoring a backup once**. A backup that has never be
 ### Images
 - **Backend:** multi-stage build. Stage 1 runs `go build` with `CGO_ENABLED=0`. Stage 2 is `gcr.io/distroless/static` with only the binary: no shell, no package manager, a few MB in size, and almost nothing to attack.
 - **Frontend:** Next.js `output: "standalone"`, which copies only the files the server needs. Runs on `node:<lts>-alpine`.
-  - **Gotcha:** `NEXT_PUBLIC_API_URL` is inlined into the JavaScript bundle **at build time**, not read at runtime. CI has to pass it as a build argument (`https://api.<domain>`). Changing it means rebuilding the image.
+  - **Gotcha:** `NEXT_PUBLIC_API_URL` is inlined into the JavaScript bundle **at build time**, not read at runtime. CI has to pass it as a build argument (`https://api.chat.jeetdev.com`). Changing it means rebuilding the image.
 - **Migrations:** the official `migrate/migrate` image with `backend/migrations` mounted (or copied into a small image). It runs as a one-off container before the new server starts.
 
 ### Registry
@@ -137,7 +139,7 @@ The server reads everything from environment variables (`internal/config`). Prod
 | Variable | Value |
 |---|---|
 | `DATABASE_URL` | `postgres://chat:<password>@postgres:5432/chat?sslmode=disable` (plain text inside the Docker network) |
-| `ALLOWED_ORIGINS` | `https://app.<domain>` (used by CORS and the WebSocket Origin check) |
+| `ALLOWED_ORIGINS` | `https://chat.jeetdev.com` (used by CORS and the WebSocket Origin check) |
 | `COOKIE_SECURE` | `true` |
 | `SESSION_TTL` | `720h` |
 
@@ -151,7 +153,7 @@ The server reads everything from environment variables (`internal/config`). Prod
 ## 7. Infrastructure as code
 
 **Decision H:**
-- **Terraform** (recommended): VPC (the default one is fine), security group (80/443 in, nothing else), instance with an IAM role (SSM, ECR pull, Parameter Store read), Elastic IP, ECR repositories, the DLM backup policy, and the GitHub OIDC role. Roughly 150 lines. This is the AWS learning this project exists for, and Phase 5 extends the same code.
+- **Terraform** (recommended): VPC (the default one is fine), security group (80/443 in, nothing else), instance with an IAM role (SSM, ECR pull, Parameter Store read) and an auto-assigned public IP (no Elastic IP, §3), ECR repositories with a lifecycle policy (keep the last 10 images), the DLM backup policy, the GitHub OIDC role, the idle-stop alarm (§11), and a budget action that stops the instance at $10 (§10). Roughly 150 lines. This is the AWS learning this project exists for, and Phase 5 extends the same code.
 - **Console clicks first**, then Terraform: faster the first time, but it can't be reproduced or reviewed, and you would end up doing the work twice.
 
 Terraform state: an S3 bucket (with native S3 locking) costs pennies. A local state file works too, but losing it means Terraform no longer knows what it created.
@@ -187,28 +189,33 @@ The instance runs only during sessions (§11). The estimate assumes about 40 hou
 | Item | Always on (for comparison) | Our usage (~40 h/month) |
 |---|---|---|
 | `t4g.small` on demand (~$0.017/h) | ~$12 | ~$0.70 |
-| 20 GB gp3 (billed even when stopped) | ~$1.60 | ~$1.60 |
-| Public IPv4 (Elastic IP; billed even when stopped) | ~$3.60 | ~$3.60 |
+| 20 GB gp3 (billed even when stopped) | ~$1.80 | ~$1.80 |
+| Public IPv4 (auto-assigned; billed only while running) | ~$3.60 | ~$0.20 |
 | EBS snapshots (7 daily, incremental) | < $1 | < $1 |
 | ECR, Parameter Store, S3 state | < $0.50 | < $0.50 |
 | Data transfer out (first 100 GB free) | ~$0 | ~$0 |
-| Domain | ~$1 (yearly fee spread out) | ~$1 |
-| **Total** | **about $19–20** | **about $7–8** |
+| Domain (`.com` at Cloudflare, at cost) | ~$0.85 (yearly fee spread out) | ~$0.85 |
+| **Total** | **about $19–20** | **about $4–5** |
 
-Prices are approximate for `us-east-1`. Check them for your region with the AWS Pricing Calculator before writing the README. With the instance mostly stopped, the **Elastic IP is the biggest cost**; §11 explains why it's still worth paying for.
+Prices are approximate for `ap-south-1`. Check them with the AWS Pricing Calculator before writing the README. With the instance mostly stopped, the **EBS volume is the biggest cost**. Dropping the Elastic IP (§3) took the total from about $7–8 to about $4–5.
 
-**Credits:** new AWS accounts currently get sign-up credits and a free plan for the first months. Check what your account actually received under *Billing → Credits*. At about $7–8 a month, $100 lasts more than a year. **Set up an AWS Budget alert (e.g. at $10 and $25) before creating anything.** This is free and is the first thing to do in the account.
+**No credits:** this account received no sign-up credits, so every cost is real money. Guard rails, set up before creating anything:
+- **Budgets:** $5 a month (alerts at 50%, 80% and 100% actual, and 100% forecast) and $10 as the "something is wrong" alarm.
+- **Budget action** on the $10 budget: stop the EC2 instance automatically (Terraform, since it needs the instance ID).
+- **Cost Anomaly Detection:** daily email when spend is $1 above expected.
+- **The idle-stop alarm** (§11) and the **ECR lifecycle policy** (§7).
+- **Never created here:** NAT gateway (~$32/month), load balancer (~$16+/month), RDS, interface VPC endpoints. Each would cost more than everything above combined.
 
 ---
 
 ## 11. Running only when needed (start/stop)
 
-Only the instance is turned on and off. Everything else (EBS volume, Elastic IP, ECR, Parameter Store, snapshots, Terraform state) stays, because together it costs a few dollars a month and keeps each start quick and identical.
+Only the instance is turned on and off. Everything else (EBS volume, ECR, Parameter Store, snapshots, Terraform state, DNS records) stays, because together it costs a few dollars a month and keeps each start quick and identical.
 
 **Why stop the instance and not `terraform destroy` everything:** destroying would also delete the database volume (or need snapshot/restore on every session), change the IP, and trigger a fresh TLS certificate each time. Stopping keeps the disk, so Postgres data and Caddy's certificates survive, and a start takes about a minute.
 
 ### The commands
-- **`make aws-up`:** `aws ec2 start-instances`, wait until the instance is running and its SSM agent is online, then print the URL.
+- **`make aws-up`:** `aws ec2 start-instances`, wait until the instance is running, read its new public IP, update the A records for `chat.jeetdev.com` and `api.chat.jeetdev.com` through the Cloudflare API (TTL 60 s), wait until the SSM agent is online and the names resolve to the new IP, then print the URL.
 - **`make aws-down`:** `aws ec2 stop-instances`, wait until it is stopped.
 
 They run from your machine with your own AWS credentials. Terraform is only for creating or changing infrastructure, not for daily on/off.
@@ -225,7 +232,8 @@ CI job 2 always builds and pushes the images and writes the SHA to Parameter Sto
 CI never starts the instance. Turning it on is always a choice you make.
 
 ### Things to know
-- **Keep the Elastic IP while stopped.** Without it, the instance gets a new public IP on every start and DNS would have to be updated each time (and wait for caches to expire). It costs about $3.60 a month. That's the price of a stable address.
+- **No Elastic IP, so DNS moves on every start.** The Elastic IP would cost about $3.60 a month to keep an address that is unused 95% of the time. Instead `make aws-up` rewrites the DNS records, and a 60 s TTL means browsers follow within about a minute. The Cloudflare API token is scoped to *DNS edit on `jeetdev.com` only* and lives on your laptop (outside the repo), never on the box or in CI.
+- **Caddy may start before DNS points at the new IP.** If its first certificate attempt fails, it retries on its own. This only matters on the very first start, because afterwards the certificates are already on disk.
 - **Caddy's certificate must persist** (a named volume for its `/data` directory). Let's Encrypt allows only 5 certificates for the same set of hostnames per week. Requesting a fresh one on every start would hit that limit.
 - **Daily snapshots still run** while the instance is stopped. They are incremental, so unchanged days cost almost nothing.
 - **Safety net for forgetting `aws-down`:** a CloudWatch alarm on the instance, *CPU below 2% for 1 hour → stop instance*. The stop action is built into EC2 alarms; the alarm costs about $0.10 a month. Plus the budget alert from §10.
@@ -247,23 +255,24 @@ Interviewers will ask "what happens if…", so know the answers:
 
 | | Decision | Chosen |
 |---|---|---|
-| A | Domain | Buy a cheap domain; DNS at the registrar |
+| A | Domain | `jeetdev.com` at Cloudflare Registrar, DNS-only records: `chat.` (frontend) and `api.chat.` (API) |
 | B | Instance | `t4g.small`, ARM, 20 GB gp3 |
-| C | Region | Nearest to you |
+| C | Region | `ap-south-1` (Mumbai) |
 | D | Backups | Daily EBS snapshots through DLM, keep 7 |
 | E | Registry | ECR |
 | F | Deploy trigger | GitHub OIDC → SSM Run Command, port 22 closed |
 | G | Secrets | SSM Parameter Store `SecureString` |
 | H | Infrastructure | Terraform from the start, state in S3 |
 | I | Logs | `json-file` with rotation now, CloudWatch in Phase 5 |
+| J | Public IP (2026-12-12) | No Elastic IP; `make aws-up` updates Cloudflare DNS with the new IP |
 
 ## Build order
 
-1. AWS account: budget alert, then an IAM user/SSO for yourself (not the root user).
-2. Backend Dockerfile + production compose + Caddyfile; run the whole stack locally with `docker compose`.
-3. Frontend Dockerfile (`output: "standalone"`).
-4. CI job 1 (tests).
-5. Terraform (including the idle-stop alarm); boot the instance; deploy by hand once through SSM.
-6. `make aws-up` / `make aws-down` and the deploy-on-boot systemd unit (§11).
+1. AWS account: budget alert, then an IAM user/SSO for yourself (not the root user). *Done 2026-12-09.*
+2. Backend Dockerfile + production compose + Caddyfile; run the whole stack locally with `docker compose`. *Done.*
+3. Frontend Dockerfile (`output: "standalone"`). *Done.*
+4. CI job 1 (tests). *Done.*
+5. Terraform (including the idle-stop alarm and the budget action); boot the instance; deploy by hand once through SSM.
+6. `make aws-up` / `make aws-down` (with the Cloudflare DNS update) and the deploy-on-boot systemd unit (§11).
 7. CI job 2 (build, push, record the SHA, deploy if running).
 8. Backup restore drill, README section, real cost.
