@@ -53,6 +53,9 @@ resource "aws_instance" "app" {
   }
 
   lifecycle {
-    ignore_changes = [ami, user_data]
+    # ami: a new AMI release must not replace the box (and its disk).
+    # associate_public_ip_address: a stopped instance has no public IP, so AWS
+    # reports false while the code says true, and that forces a replacement.
+    ignore_changes = [ami, user_data, associate_public_ip_address]
   }
 }
