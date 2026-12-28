@@ -11,18 +11,18 @@ resource "aws_sns_topic_subscription" "email" {
 }
 
 # Safety net for forgetting `make aws-down` (design doc §11): stop the instance
-# when its CPU peak stays under 5% in every 5-minute window for an hour. Using
+# when its CPU peak stays under 5% in every 5-minute window for 3 hours. Using
 # the peak (Maximum) and not the average means a single page load or deploy
 # resets the clock, so it doesn't fire mid-demo.
 resource "aws_cloudwatch_metric_alarm" "idle_stop" {
   alarm_name          = "chat-idle-stop"
-  alarm_description   = "No real activity for 1 hour: stop the instance."
+  alarm_description   = "No real activity for 3 hours: stop the instance."
   namespace           = "AWS/EC2"
   metric_name         = "CPUUtilization"
   dimensions          = { InstanceId = aws_instance.app.id }
   statistic           = "Maximum"
   period              = 300
-  evaluation_periods  = 12
+  evaluation_periods  = 36
   threshold           = 5
   comparison_operator = "LessThanThreshold"
 
