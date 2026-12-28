@@ -236,7 +236,8 @@ CI never starts the instance. Turning it on is always a choice you make.
 - **Caddy may start before DNS points at the new IP.** If its first certificate attempt fails, it retries on its own. This only matters on the very first start, because afterwards the certificates are already on disk.
 - **Caddy's certificate must persist** (a named volume for its `/data` directory). Let's Encrypt allows only 5 certificates for the same set of hostnames per week. Requesting a fresh one on every start would hit that limit.
 - **Daily snapshots still run** while the instance is stopped. They are incremental, so unchanged days cost almost nothing.
-- **Safety net for forgetting `aws-down`:** a CloudWatch alarm on the instance, *CPU below 2% for 1 hour → stop instance*. The stop action is built into EC2 alarms; the alarm costs about $0.10 a month. Plus the budget alert from §10.
+- **Safety net for forgetting `aws-down`:** a CloudWatch alarm on the instance, *peak CPU below 5% in every 5-minute window for 3 hours → stop instance*. It uses the peak (Maximum), not the average, so a single page load resets the clock. It started at 1 hour, which stopped the instance in the middle of a working session (2026-12-28). The stop action is built into EC2 alarms; the alarm costs about $0.10 a month. Plus the budget alert from §10.
+- **A start can fail with `InsufficientInstanceCapacity`.** A stopped instance gives up its slot on the host, and it can only restart in the same AZ (its root volume and network interface live there). In December 2026 `t4g.small` had no capacity in the instance's AZ for several days. The quick way out is to start it for that session as another arm64 type (`modify-instance-attribute`, e.g. `t4g.medium`), then switch back, because Terraform will otherwise report drift. Moving AZ means replacing the instance. `make aws-up` should catch this error and say so clearly.
 - **The public link is down most of the time.** The README should say so (e.g. "live demo available on request"), and include a short screen recording so a reader can see it working without the instance being on.
 
 ---
@@ -272,7 +273,7 @@ Interviewers will ask "what happens if…", so know the answers:
 2. Backend Dockerfile + production compose + Caddyfile; run the whole stack locally with `docker compose`. *Done.*
 3. Frontend Dockerfile (`output: "standalone"`). *Done.*
 4. CI job 1 (tests). *Done.*
-5. Terraform (including the idle-stop alarm and the budget action); boot the instance; deploy by hand once through SSM.
+5. Terraform (including the idle-stop alarm and the budget action); boot the instance; deploy by hand once through SSM. *Done 2026-12-28.*
 6. `make aws-up` / `make aws-down` (with the Cloudflare DNS update) and the deploy-on-boot systemd unit (§11).
 7. CI job 2 (build, push, record the SHA, deploy if running).
 8. Backup restore drill, README section, real cost.
