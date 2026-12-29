@@ -1,6 +1,6 @@
 # One repository per image. CI pushes tags = git SHAs (design doc §5).
 locals {
-  repositories = toset(["chat-server", "chat-web", "chat-migrate"])
+  repositories = toset(["chat-server", "chat-web", "chat-migrate", "chat-deploy"])
 }
 
 resource "aws_ecr_repository" "app" {

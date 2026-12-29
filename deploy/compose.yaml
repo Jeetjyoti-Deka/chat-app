@@ -21,6 +21,7 @@ services:
     environment:
       APP_HOST: ${APP_HOST:?set APP_HOST in deploy/.env}
       API_HOST: ${API_HOST:?set API_HOST in deploy/.env}
+      CADDYFILE_SHA256: ${CADDYFILE_SHA256:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # Certificates live here. Must survive restarts: Let's Encrypt allows only
