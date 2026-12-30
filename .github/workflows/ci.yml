@@ -1,5 +1,5 @@
-# CI job 1 (docs/phase-5a-deploy-design.md §8): lint and test both apps.
-# Job 2 (build arm64 images, push to ECR, deploy over SSM) is added after Terraform.
+# CI (docs/phase-5a-deploy-design.md §8): lint and test both apps on every push
+# and pull request. On main, then build the images, push them to ECR and deploy.
 #
 # Third-party code runs with access to the repo, so every action is pinned to a
 # commit SHA (a tag can be moved to point at other code); the comment is the tag.
@@ -11,10 +11,11 @@ on:
     branches: [main]
   pull_request:
 
-# A new push to the same branch cancels the run still in progress.
+# A new push to a pull request cancels the run still in progress. Runs on main
+# are never cancelled, because that could stop a deploy halfway: they queue.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -119,3 +120,93 @@ jobs:
 
       # next build also type-checks.
       - run: pnpm build
+
+  deploy:
+    needs: [backend, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm # the instance is ARM: build natively, no emulation
+    timeout-minutes: 40
+
+    permissions:
+      contents: read
+      id-token: write # lets the job request the OIDC token it trades for AWS credentials
+
+    env:
+      AWS_REGION: ap-south-1
+      AWS_ACCOUNT_ID: "222240766325"
+      TAG: ${{ github.sha }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The role trusts only this repository's main branch (infra/github.tf).
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/github-actions-role
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Build and push images
+        run: |
+          registry="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+
+          # Tags are immutable, so a re-run must skip what an earlier attempt pushed.
+          # --provenance=false: push one plain image. Attestations add extra untagged
+          # entries, which would use up the "keep 10 images" lifecycle limit.
+          publish() {
+            local image="$registry/$1:$TAG"
+            shift
+            if docker manifest inspect "$image" >/dev/null 2>&1; then
+              echo "$image already exists, skipping"
+              return
+            fi
+            docker build --provenance=false -t "$image" "$@"
+            docker push "$image"
+          }
+
+          publish chat-server --target server backend
+          publish chat-migrate --target migrate backend
+          publish chat-web --build-arg NEXT_PUBLIC_API_URL=https://api.chat.jeetdev.com frontend
+          publish chat-deploy deploy
+
+      # Only after all four images exist: a boot at any moment must find a complete set.
+      - name: Record the version to run
+        run: aws ssm put-parameter --name /chat/deploy/image-tag --value "$TAG" --overwrite
+
+      - name: Deploy if the instance is running
+        run: |
+          id=$(aws ec2 describe-instances \
+            --filters Name=tag:Name,Values=chat Name=instance-state-name,Values=running \
+            --query 'Reservations[].Instances[].InstanceId' --output text)
+
+          if [ -z "$id" ]; then
+            echo "Instance is off. \`$TAG\` will be deployed on the next \`make aws-up\`." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          cmd=$(aws ssm send-command --instance-ids "$id" \
+            --document-name AWS-RunShellScript --comment "deploy $TAG" \
+            --parameters 'commands=["/opt/chat/deploy.sh"]' \
+            --query Command.CommandId --output text)
+
+          # Poll for up to 10 minutes (`aws ssm wait` gives up after about 100 seconds).
+          status=Pending
+          for _ in {1..120}; do
+            sleep 5
+            # Right after sending, the invocation may not exist yet: keep polling.
+            status=$(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" \
+              --query Status --output text) || status=Pending
+            case "$status" in
+              Pending | InProgress | Delayed) ;;
+              *) break ;;
+            esac
+          done
+
+          # This repo's logs are public, so the script's output is not printed here.
+          echo "Deploy of \`$TAG\`: **$status** (SSM command \`$cmd\`)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" != Success ]; then
+            echo "::error::Deploy status: $status. Read the output with: aws ssm get-command-invocation --command-id $cmd --instance-id $id"
+            exit 1
+          fi
