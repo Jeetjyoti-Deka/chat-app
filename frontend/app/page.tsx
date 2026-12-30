@@ -6,6 +6,7 @@ import { Eye, EyeOff, ArrowRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { authApi } from "@/lib/api/auth";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -14,6 +15,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
+  const toast = useToast();
   const [isSignup, setIsSignup] = useState(false);
 
   const handleSubmit = async (e: React.SubmitEvent) => {
@@ -29,15 +31,15 @@ export default function LoginPage() {
         setEmail("");
         setUsername("");
 
-        alert("sign up success, login to continue");
+        toast.add({ title: "Account created. Log in to continue.", type: "success" });
         setIsSignup(false);
       }
     } catch (e: unknown) {
-      if (e instanceof Error) {
-        alert(e.message);
-      } else {
-        alert("Something went wrong");
-      }
+      toast.add({
+        title: e instanceof Error ? e.message : "Something went wrong",
+        type: "error",
+        priority: "high",
+      });
     } finally {
       setIsLoading(false);
     }
