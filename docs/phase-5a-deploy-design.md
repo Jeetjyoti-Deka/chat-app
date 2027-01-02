@@ -101,6 +101,17 @@ Running Postgres yourself instead of RDS saves about $15+ a month. Costs you tak
 
 The "done when" includes **restoring a backup once**. A backup that has never been restored is a guess.
 
+**Restore drill, done 2027-01-02:**
+1. Created a `gp3` volume from the newest daily snapshot, in the instance's AZ, and attached it as a second disk. It must not carry the `Backup=daily` tag, or the copy gets backed up too.
+2. Mounted it with `nouuid`, because XFS refuses a second filesystem with the same ID as the live root disk.
+3. Started a throwaway `postgres:17` container with no network on the restored `chat_pgdata` directory.
+4. Compared it with the live database: same number of users, rooms and messages, same newest message, and `last_seq` equal to the message count in every room.
+5. Unmounted, detached and deleted the copy. The instance must not reboot while the copy is attached: with two identical root disks it could boot from the wrong one.
+
+**What it did not prove:** the snapshot was taken while the instance was off, so Postgres had shut down cleanly and had no WAL to replay. This is the usual case here, but restoring a snapshot of a *running* database is still untested. Moving the app onto a restored disk was not tested either.
+
+**Data at risk:** up to about a day, because snapshots are daily.
+
 ---
 
 ## 5. Images and how a deploy happens
@@ -274,6 +285,6 @@ Interviewers will ask "what happens if…", so know the answers:
 3. Frontend Dockerfile (`output: "standalone"`). *Done.*
 4. CI job 1 (tests). *Done.*
 5. Terraform (including the idle-stop alarm and the budget action); boot the instance; deploy by hand once through SSM. *Done 2026-12-28.*
-6. `make aws-up` / `make aws-down` (with the Cloudflare DNS update) and the deploy-on-boot systemd unit (§11).
-7. CI job 2 (build, push, record the SHA, deploy if running).
-8. Backup restore drill, README section, real cost.
+6. `make aws-up` / `make aws-down` (with the Cloudflare DNS update) and the deploy-on-boot systemd unit (§11). *Done; deploy-on-boot proven 2027-01-02.*
+7. CI job 2 (build, push, record the SHA, deploy if running). *Done 2026-12-30.*
+8. Backup restore drill (*done 2027-01-02*), README section, real cost.
