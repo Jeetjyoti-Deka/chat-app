@@ -6,6 +6,7 @@ what a client missed while it was offline, handling retries without duplicates,
 and coping with clients that are slow or silently gone.
 
 <!-- TODO before v1.0: drag chat-app-demo-animated.mp4 in here using GitHub's web editor. -->
+https://github.com/user-attachments/assets/1e9b7441-fdbe-43be-89cd-c351c504c7f9
 
 > **Live demo on request.** To keep costs down, the server runs only when it is
 > needed, so [chat.jeetdev.com](https://chat.jeetdev.com) is usually offline.
