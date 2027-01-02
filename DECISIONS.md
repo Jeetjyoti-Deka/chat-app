@@ -88,4 +88,5 @@ Small first version to ship: **Phase 1 deployed on AWS** (Phase 5's infrastructu
 - [x] **`v1.0` defined** as Phase 1 on AWS, a backup restore drill, README with real costs, and a demo video. Later phases come after v1 (2026-12-31). The load test was briefly part of v1; it is deferred to the start of the multi-server phase, where a single-server run gives the baseline to compare against (2027-01-02).
 - [x] Backup restore drill: a daily snapshot restored to a second volume and opened with a throwaway Postgres. Row counts and newest message matched the live database, and every room's `last_seq` equalled its message count. The snapshot came from a cleanly stopped instance, so crash recovery was not exercised. See `docs/phase-5a-deploy-design.md` §4 (2027-01-02).
 - [x] `deploy.sh` updates itself and `chat-deploy.service` on the box: each deploy copies both out of the `chat-deploy` image, and the new script is used from the next deploy. Installed by hand one last time (2027-01-02).
-- [ ] **Next:** README with real costs, demo video, tag `v1.0`.
+- [x] **`v1.0` released:** README rewritten with the real December bill, demo video added, tag `v1.0` (2027-01-02).
+- [ ] **Next, after v1:** the multi-server phase, starting with a design doc and a single-server load test as the baseline.
