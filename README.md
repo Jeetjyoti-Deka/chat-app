@@ -1,112 +1,209 @@
 # chat-app
 
-A real-time chat backend in Go, with a Next.js frontend. Built to go deep on
-the hard parts of chat: per-room message ordering, delivery guarantees across
-reconnects, slow clients, multi-instance fan-out, and measured load numbers.
+Real-time one-to-one chat with a Go backend and a Next.js frontend, deployed on
+AWS. The focus is on what makes chat hard: keeping messages in order, recovering
+what a client missed while it was offline, handling retries without duplicates,
+and coping with clients that are slow or silently gone.
 
-> **Status:** Phase 1 (single server) in progress. Auth, rooms, sending over
-> WebSocket, and history paging work; read receipts and the reconnect
-> catch-up test are next. See [Roadmap](#roadmap).
+<!-- TODO before v1.0: drag chat-app-demo-animated.mp4 in here using GitHub's web editor. -->
+
+> **Live demo on request.** To keep costs down, the server runs only when it is
+> needed, so [chat.jeetdev.com](https://chat.jeetdev.com) is usually offline.
+
+**Stack:** Go (`net/http`, pgx, sqlc), PostgreSQL 17, WebSockets, Next.js, Docker
+Compose, Caddy, Terraform, GitHub Actions, AWS (EC2, ECR, Systems Manager).
 
 ## How it works
 
-**Per-room, gap-free sequence numbers.** Every message gets a `seq` that is
-1, 2, 3… within its room, assigned under the room's row lock inside the insert
-transaction. Because there are no gaps, a client that has seen up to `seq = N`
-knows exactly what it is missing and asks for `after=N`. This one decision
-drives ordering, catch-up after reconnect, and history paging.
-→ [`docs/phase-0-design.md`](docs/phase-0-design.md) §1
+### Messages are numbered per room, with no gaps
 
-**Idempotent sends.** The client attaches a `clientMsgId` (UUID) to each send.
-A retry with the same ID returns the original `seq` instead of inserting a
-duplicate.
+Every message gets a `seq` of 1, 2, 3… within its room. The number is assigned
+while holding a lock on the room's row, in the same transaction that inserts the
+message:
 
-**Slow clients are disconnected, not waited on.** Each connection has a
-64-frame outbound buffer. If it fills up, the server closes the connection
-with code `4001` instead of blocking the sender or dropping frames. That is
-safe only because of gap-free `seq`: the client reconnects and catches up.
-→ [`docs/phase-1-design.md`](docs/phase-1-design.md) §3.1
+- Two messages in one room can never commit out of order.
+- A rolled-back send also rolls back its number, so there are never gaps.
 
-**Dead connections are found by heartbeat.** A peer that vanishes without
-closing (Wi-Fi drop, sleeping laptop, a NAT forgetting the connection) never
-makes `Read` fail. The server pings every connection every 20 s; no pong
-within 10 s closes it, so cleanup runs as usual. The pings also keep quiet
-connections under the load balancer's 60 s idle limit.
-→ [`docs/phase-1-design.md`](docs/phase-1-design.md) §3.2
+A client that has everything up to `seq = N` therefore knows exactly what it is
+missing, and asks for `?after=N`. The same number drives message order, history
+paging and unread counts (`last_seq - last_read_seq`, with no `COUNT(*)`).
 
-**The server is the source of truth.** The sender comes from the session
-cookie and the timestamp from the database, never from the client.
+The trade-off is that sends to the *same* room happen one at a time. That is fine
+for one-to-one chat, but would need another look for very large rooms.
+[Design doc](docs/phase-0-design.md)
 
-## Proof so far
+### A dropped connection loses nothing
 
-Integration tests run against a real Postgres (`chat_test`), with `-race`:
+Messages are saved first and broadcast only after the commit, so the database
+always has the full history. When the socket drops, the client reconnects with
+increasing, randomised delays, then fetches everything after the last `seq` it
+has. It drops duplicates and fills gaps by `seq`, so it never depends on messages
+arriving in the right order.
 
-- 20 concurrent sends to one room produce `seq` 1..20, with no gaps or duplicates.
-- Re-sending the same `clientMsgId` returns the original `seq`, and `last_seq` does not move.
-- WebSocket outbound path: delivery, multiple tabs per user, slow-client kick,
-  and cleanup with no leaked goroutines.
-- Reconnect catch-up, end to end (real signup, cookies, WebSocket and history
-  endpoint): a client that disconnects, misses messages, reconnects first and
-  then fetches `?after=lastSeq` gets exactly the missed messages, with no gap.
-- Heartbeat: the server pings every connection every 20 s. A client that stops
-  answering (a peer gone without a FIN) is detected within interval + pong
-  timeout and removed from the hub; a responsive client is never dropped.
+### Retrying a send is safe
 
-## API (Phase 1)
+The client attaches its own ID (`clientMsgId`) to each message and resends it if
+no `ack` arrived. A unique constraint catches the repeat, and the server answers
+with the original `seq` instead of storing the message twice.
 
-| Method | Path | Notes |
-|---|---|---|
-| `POST` | `/signup`, `/login` | sets a `session_id` cookie |
-| `DELETE` | `/logout` | |
-| `GET` | `/rooms` | rooms with last message and unread count |
-| `POST` | `/room/{other_user_id}` | create a one-to-one room |
-| `GET` | `/rooms/{room_id}/messages` | `?before=N` / `?after=N` / neither (latest); `limit` ≤ 100; returns `{messages, hasMore}` |
-| `GET` | `/ws` | WebSocket; client sends `send`, server sends `ack`, `message`, `error` |
+### Slow clients are disconnected, not waited for
 
-## Running locally
+Each connection has a buffer of 64 outgoing messages. If it fills up, the server
+closes that connection instead of blocking the sender or silently dropping
+messages. This is safe because the client reconnects and catches up.
+[Design doc](docs/phase-1-design.md)
 
-Requires Go 1.26, Docker, [`golang-migrate`](https://github.com/golang-migrate/migrate),
-and [`sqlc`](https://sqlc.dev) (only if you change queries).
+### Dead connections are found by heartbeat
+
+A laptop that goes to sleep doesn't close its connection, so the server would
+never notice. It pings every client every 20 seconds and removes any that don't
+answer within 10.
+
+### The server doesn't trust the client
+
+The sender comes from the session cookie and the timestamp from the database.
+Passwords are hashed with Argon2id, only a hash of each session token is stored,
+and the WebSocket handshake checks the `Origin` header.
+
+## Deployment
+
+Everything runs on one small ARM instance (`t4g.small`), described in Terraform.
+
+```mermaid
+flowchart TB
+    B[Browser] -->|HTTPS, WSS| C
+    subgraph EC2[EC2 instance, Docker Compose]
+        C[Caddy<br/>TLS, reverse proxy]
+        C -->|chat.jeetdev.com| W[Next.js]
+        C -->|api.chat.jeetdev.com| S[Go server]
+        S --> P[(PostgreSQL)]
+    end
+    G[GitHub Actions] -->|push images| R[ECR]
+    G -->|run deploy script| M[Systems Manager]
+    M --> EC2
+    R -->|pull images| EC2
+```
+
+**Every push to `main`:**
+
+1. Lint and test both apps, including running every migration up, down and up again.
+2. Build four ARM images, tagged with the commit SHA, and push them to ECR.
+3. Record that SHA in Parameter Store as the version to run.
+4. If the server is on, deploy it: pull the images, run migrations, restart what
+   changed. If it is off, it deploys that version the next time it starts.
+
+**Security:** GitHub holds no AWS keys. It gets short-lived credentials through
+OIDC, limited to this repository's `main` branch. SSH is closed; access is through
+Systems Manager. Only Caddy is reachable from the internet.
+
+**Backups:** daily disk snapshots, kept for seven. I tested a restore by attaching
+a snapshot as a second disk and comparing its data with the live database.
+
+**Cost:** the first bill, for part of December 2026, was $1.42 including tax. Most
+of it ($1.15) was "EC2-Other", the category that includes disks and snapshots, which
+cost money even while the server is off. The server's own hours were billed at $0;
+AWS currently has a free trial for `t4g.small`. Without the trial, I estimate about
+$4–5 for a full month with 40 hours of use, including the domain, compared with
+$19–20 if it were always on. The server is started and stopped with `make aws-up`
+and `make aws-down`, and stops itself after three idle hours.
+
+[Design doc](docs/phase-5a-deploy-design.md), including the options I rejected and why.
+
+## What is tested
+
+The integration tests use a real PostgreSQL database and Go's race detector:
+
+- 20 simultaneous sends to one room get `seq` 1 to 20, with no gaps or duplicates.
+- Sending the same message twice stores it once and returns the original `seq`.
+- A client that disconnects, misses messages and reconnects gets exactly the
+  messages it missed.
+- Slow clients are disconnected, and no goroutines are left behind.
+- Clients that stop answering pings are removed; responsive ones are kept.
+- Every open tab of a user receives each message.
+- Typing events reach only the other members of the room and are rate limited.
+
+## Known limits
+
+- **One server.** Connections are tracked in memory, so a second server wouldn't
+  know about them. Redis pub/sub is the planned fix.
+- **Deploys drop connections for a few seconds.** Clients reconnect and catch up.
+- **Not load tested yet**, so there are no performance numbers here.
+- **No rate limiting** on signup, login or sending messages.
+- **Up to a day of data could be lost** if the disk fails, because snapshots are daily.
+
+## Running it locally
+
+You need Go 1.26, Node 24, pnpm, Docker and
+[golang-migrate](https://github.com/golang-migrate/migrate).
+
+```bash
+# Backend, on :8080
+cd backend
+cp .env.example .env
+make db-up
+make migrate-up
+make run
+
+# Frontend, on :3000 (in another terminal)
+cd frontend
+pnpm install
+pnpm dev
+```
+
+To run the backend tests:
 
 ```bash
 cd backend
-cp .env.example .env
-make db-up         # Postgres 17 in Docker
-make migrate-up
-make run           # :8080
-
-make test-db       # create and migrate chat_test
-make test          # go test -race ./...
+make test-db   # once, creates the test database
+make test
 ```
 
-Frontend:
+## API
 
-```bash
-cd frontend
-pnpm install
-pnpm dev           # :3000
-```
+All routes except `/signup` and `/login` need the session cookie.
 
-## Layout
+| Method | Path | Notes |
+|---|---|---|
+| `POST` | `/signup` | Creates an account; does not log in |
+| `POST` | `/login` | Sets the session cookie |
+| `DELETE` | `/logout` | |
+| `GET` | `/users/me` | |
+| `GET` | `/users/search?q=` | Username prefix search |
+| `GET` | `/rooms` | With last message and unread count |
+| `POST` | `/room/{other_user_id}` | Opens a one-to-one room |
+| `GET` | `/rooms/{room_id}/messages` | `?before=N` or `?after=N`, or neither for the newest; `limit` up to 100 |
+| `POST` | `/rooms/{room_id}/read?seq=N` | Marks messages up to N as read |
+| `GET` | `/ws` | WebSocket |
+
+WebSocket messages are JSON: `{"type": ..., "payload": ...}`.
+
+| Direction | Types |
+|---|---|
+| Client to server | `send`, `typing` |
+| Server to client | `ack`, `message`, `typing`, `error` |
+
+## Project layout
 
 ```
 backend/
-  cmd/server/          entry point, routes
-  internal/handler/    HTTP handlers, auth middleware
-  internal/messaging/  send transaction (seq assignment, idempotency)
-  internal/realtime/   WebSocket hub, read/write pumps
-  internal/store/      sqlc-generated queries
-  migrations/          golang-migrate SQL
-  queries/             sqlc source SQL
-docs/                  one design doc per phase
-frontend/              Next.js app
+  cmd/server/           entry point and routes
+  internal/handler/     HTTP handlers, auth middleware
+  internal/messaging/   the send transaction
+  internal/realtime/    WebSocket hub and connections
+  internal/store/       generated by sqlc from queries/
+  migrations/           database schema
+frontend/               Next.js app
+deploy/                 Docker Compose, Caddy, deploy script
+infra/                  Terraform
+scripts/                start and stop the server
+docs/                   design docs
 ```
 
 ## Roadmap
 
-- [ ] **Phase 1: single server.** Auth, rooms, WebSocket hub, history *(in progress)*
-- [ ] **Phase 2: delivery guarantees.** Reconnect catch-up, duplicate handling end to end
-- [ ] **Phase 3: multiple servers.** Fan-out via Redis pub/sub; presence and typing in Redis
-- [ ] **Phase 4: load testing.** ~10k connections, p50/p99 latency, memory per connection
-- [ ] **Phase 5: AWS.** Terraform, ECS behind an ALB, RDS, ElastiCache, CI/CD, monthly cost
-- [ ] **Phase 6: hardening.** Per-user rate limiting, backpressure, graceful shutdown
+- [x] **Single server:** accounts, rooms, messaging, history, reconnect and catch-up
+- [x] **First AWS deployment:** Terraform, CI/CD, backups
+- [ ] **Delivery guarantees:** more failure tests, such as the server dying mid-send
+- [ ] **Multiple servers:** load test one server as a baseline, then Redis pub/sub and presence
+- [ ] **Hardening:** rate limiting, and closing connections cleanly on shutdown
+- [ ] **Scaled AWS setup:** ECS, load balancer, RDS, ElastiCache
