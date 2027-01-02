@@ -22,7 +22,22 @@ docker pull "$REGISTRY/chat-deploy:$TAG"
 CID=$(docker create "$REGISTRY/chat-deploy:$TAG" none)
 docker cp "$CID:/compose.yaml" compose.yaml
 docker cp "$CID:/Caddyfile" Caddyfile
+docker cp "$CID:/deploy.sh" deploy.sh.new
+docker cp "$CID:/chat-deploy.service" chat-deploy.service.new
 docker rm "$CID"
+
+# Update this script for the next deploy. mv swaps the file in one step, so the
+# copy running now is unaffected. A syntax error stops the deploy here.
+bash -n deploy.sh.new
+chmod 755 deploy.sh.new
+mv -f deploy.sh.new deploy.sh
+
+UNIT=/etc/systemd/system/chat-deploy.service
+if ! cmp -s chat-deploy.service.new "$UNIT"; then
+	install -m 644 chat-deploy.service.new "$UNIT"
+	systemctl daemon-reload
+fi
+rm -f chat-deploy.service.new
 
 umask 077
 cat > .env<<EOF
